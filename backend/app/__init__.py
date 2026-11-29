@@ -93,3 +93,20 @@ def create_app(config_class=Config):
         })
 
     return app
+
+    @app.route("/", methods=["GET"])
+    def home():
+        return jsonify({
+            "success": True,
+            "message": "GBH Backend API is running",
+            "status": "healthy"
+        }), 200
+
+
+    @app.route("/health", methods=["GET"])
+    def health():
+        return jsonify({
+            "success": True,
+            "service": "GBH",
+            "status": "operational"
+        }), 200
