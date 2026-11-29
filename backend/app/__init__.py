@@ -91,21 +91,29 @@ def create_app(config_class=Config):
             "status": "healthy"
         }), 200
 
-    @app.route("/health", methods=["GET"])
-    def health():
-        return jsonify({
-            "success": True,
-            "service": "GBH",
-            "status": "operational"
-        }), 200
-
-    @app.route("/api/v1/health")
+        
+    @app.route("/api/v1/health", methods=["GET"])
     def health_check():
-        return jsonify({
-            "status": "healthy",
-            "application": "GBH Hostel Mess Management System",
-            "version": "1.0.0",
-            "database": "connected (mock)" if mongo.is_mock else "connected (mongodb)"
-        })
+        try:
+            mongo.db.command("ping")
+
+            return jsonify({
+                "success": True,
+                "status": "healthy",
+                "application": "GBH Hostel Mess Management System",
+                "version": "1.0.0",
+                "database": "connected"
+            }), 200
+
+        except Exception:
+            app.logger.exception("Health check database ping failed")
+
+            return jsonify({
+                "success": False,
+                "status": "degraded",
+                "application": "GBH Hostel Mess Management System",
+                "version": "1.0.0",
+                "database": "disconnected"
+            }), 503
 
     return app
