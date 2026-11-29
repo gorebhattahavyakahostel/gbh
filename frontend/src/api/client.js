@@ -1,7 +1,7 @@
 import axios from 'axios';
 
 const api = axios.create({
-  baseURL: '/api/v1',
+  baseURL: `${import.meta.env.VITE_API_URL}/api/v1`,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -30,10 +30,10 @@ api.interceptors.response.use(
     );
 
     if (isInactiveSession) {
-      const isAuthPath = window.location.pathname.startsWith('/login') || 
-                         window.location.pathname.startsWith('/activate') ||
-                         window.location.pathname.startsWith('/mess-recovery') ||
-                         window.location.pathname.startsWith('/forgot-password');
+      const isAuthPath = window.location.pathname.startsWith('/login') ||
+        window.location.pathname.startsWith('/activate') ||
+        window.location.pathname.startsWith('/mess-recovery') ||
+        window.location.pathname.startsWith('/forgot-password');
       if (!isAuthPath) {
         localStorage.removeItem('gbh_token');
         localStorage.removeItem('gbh_user');
