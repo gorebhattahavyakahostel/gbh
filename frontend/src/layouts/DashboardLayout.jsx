@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { 
   Building2, Users, FileText, Receipt, ArrowLeftRight, Bell, Settings, 
-  LogOut, Sun, Moon, Menu, X, Shield, Calendar, UserCheck, CheckCircle2, AlertTriangle
+  LogOut, Sun, Moon, Menu, X, Shield, Calendar, UserCheck, CheckCircle2, AlertTriangle, Calculator
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
@@ -27,7 +27,7 @@ export default function DashboardLayout({ children }) {
       { name: 'My Profile', path: '/student/profile', icon: UserCheck },
       { name: 'Apply Reduction', path: '/student/apply-reduction', icon: Calendar },
       { name: 'Reduction History', path: '/student/reductions', icon: FileText },
-      { name: 'My Bills — Coming Soon', path: '/student/my-bills', icon: Receipt },
+      { name: 'My Monthly Bill', path: '/student/my-bills', icon: Receipt },
       { name: 'Notifications', path: '/notifications', icon: Bell },
     ];
   } else if (user?.role === 'mess_representative') {
@@ -36,6 +36,7 @@ export default function DashboardLayout({ children }) {
       { name: 'Student Management', path: '/mess/students', icon: Users },
       { name: 'Reduction Management', path: '/mess/reductions', icon: FileText },
       { name: 'Monthly Expenses', path: '/mess/expenses', icon: Receipt },
+      { name: 'Bill Split Sheet', path: '/mess/bill-split', icon: Calculator },
       { name: 'Expense & PDF Reports', path: '/mess/reports', icon: FileText },
       { name: 'Mess Rotation & Handover', path: '/mess/rotation', icon: ArrowLeftRight },
       { name: 'Notifications', path: '/notifications', icon: Bell },
@@ -49,6 +50,7 @@ export default function DashboardLayout({ children }) {
       { name: 'Mess Rotation & Handovers', path: '/admin/rotation', icon: ArrowLeftRight },
       { name: 'Reductions', path: '/admin/reductions', icon: FileText },
       { name: 'Monthly Expenses', path: '/admin/expenses', icon: Receipt },
+      { name: 'Bill Split Sheet', path: '/admin/bill-split', icon: Calculator },
       { name: 'Reports & Exports', path: '/admin/reports', icon: FileText },
       { name: 'Audit Logs', path: '/admin/audit-logs', icon: Shield },
       { name: 'Settings', path: '/admin/settings', icon: Settings },

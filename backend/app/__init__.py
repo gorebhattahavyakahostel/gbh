@@ -34,6 +34,7 @@ def create_app(config_class=Config):
     from app.mess.routes import mess_bp
     from app.admin.routes import admin_bp
     from app.notifications.routes import notifications_bp
+    from app.bills.routes import bills_bp
 
     app.register_blueprint(auth_bp, url_prefix="/api/v1/auth")
     app.register_blueprint(students_bp, url_prefix="/api/v1/students")
@@ -45,8 +46,19 @@ def create_app(config_class=Config):
     app.register_blueprint(mess_bp, url_prefix="/api/v1/mess")
     app.register_blueprint(admin_bp, url_prefix="/api/v1/admin")
     app.register_blueprint(notifications_bp, url_prefix="/api/v1/notifications")
+    app.register_blueprint(bills_bp, url_prefix="/api/v1/bills")
 
     # Centralized Error Handlers
+    from pymongo.errors import PyMongoError, ServerSelectionTimeoutError
+
+    @app.errorhandler(ServerSelectionTimeoutError)
+    @app.errorhandler(PyMongoError)
+    def database_error(e):
+        return error_response(
+            "Database connection error. Please ensure your current IP address is whitelisted (or 0.0.0.0/0 allowed) in MongoDB Atlas Network Access.",
+            503
+        )
+
     @app.errorhandler(400)
     def bad_request(e):
         return error_response("Bad request.", 400)

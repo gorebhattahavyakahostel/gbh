@@ -24,9 +24,17 @@ def get_mess_dashboard():
     # Aggregates
     total_active_students = mongo.db.students.count_documents({"account_status": "active"})
     
-    pending_reductions = mongo.db.reductions.count_documents({"billing_period": current_period, "status": "pending"})
-    approved_reductions = mongo.db.reductions.count_documents({"billing_period": current_period, "status": "approved"})
-    rejected_reductions = mongo.db.reductions.count_documents({"billing_period": current_period, "status": "rejected"})
+    approved_docs = list(mongo.db.reductions.find({"billing_period": current_period, "status": "approved"}))
+    approved_days = sum(r.get("total_days", 0) for r in approved_docs)
+    approved_reductions = len(approved_docs)
+
+    rejected_docs = list(mongo.db.reductions.find({"billing_period": current_period, "status": "rejected"}))
+    rejected_days = sum(r.get("total_days", 0) for r in rejected_docs)
+    rejected_reductions = len(rejected_docs)
+
+    pending_docs = list(mongo.db.reductions.find({"billing_period": current_period, "status": "pending"}))
+    pending_days = sum(r.get("total_days", 0) for r in pending_docs)
+    pending_reductions = len(pending_docs)
 
     # Expenses
     expenses = list(mongo.db.monthly_expenses.find({"billing_period": current_period, "room_number": int(room_number)}))
@@ -52,8 +60,11 @@ def get_mess_dashboard():
         "room_account_status": "active",
         "total_active_students": total_active_students,
         "pending_reductions": pending_reductions,
+        "pending_reduction_days": pending_days,
         "approved_reductions": approved_reductions,
+        "approved_reduction_days": approved_days,
         "rejected_reductions": rejected_reductions,
+        "rejected_reduction_days": rejected_days,
         "total_expense_entries": total_expense_entries,
         "total_uploaded_bills": uploaded_bills_count,
         "total_monthly_expenses": float(total_monthly_expenses),

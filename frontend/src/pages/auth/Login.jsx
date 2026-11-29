@@ -61,7 +61,7 @@ export default function Login() {
           </p>
         </div>
 
-        {searchParams.get('expired') && (
+        {!error && searchParams.get('expired') && (
           <div className="mb-4 p-3 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 rounded-xl text-xs text-amber-700 dark:text-amber-300 flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>Your session has expired. Please log in again.</span>
@@ -150,7 +150,7 @@ export default function Login() {
             </button>
             <button
               type="button"
-              onClick={() => setPreset('aarav.sharma@gbh.local', 'Student@GBH001!')}
+              onClick={() => setPreset('shriaigal@gmail.com', 'Student@GBH2026!')}
               className="px-2 py-1.5 text-xs font-medium rounded-lg bg-blue-50 hover:bg-blue-100 dark:bg-blue-950 dark:hover:bg-blue-900 text-blue-800 dark:text-blue-300"
             >
               Student

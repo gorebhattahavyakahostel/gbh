@@ -19,9 +19,9 @@ class Database:
             client = pymongo.MongoClient(
                 uri,
                 tlsCAFile=certifi.where(),
-                serverSelectionTimeoutMS=15000,
-                connectTimeoutMS=15000,
-                socketTimeoutMS=15000
+                serverSelectionTimeoutMS=5000,
+                connectTimeoutMS=5000,
+                socketTimeoutMS=5000
             )
             client.admin.command('ping')
             self._client = client

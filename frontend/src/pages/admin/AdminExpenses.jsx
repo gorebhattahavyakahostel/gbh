@@ -5,11 +5,25 @@ import {
 import api from '../../api/client';
 
 const STANDARD_ROOMS = [102, 103, 104, 105, 106, 107, 202, 203, 204, 205, 206, 207, 301, 302, 303, 304, 305, 306, 307];
-const CATEGORIES = ['Provisions', 'Vegetables', 'Milk & Dairy', 'Fuel & Gas', 'Maintenance', 'Cleaning', 'Other'];
+const DEFAULT_CATEGORIES = [
+  'Provisions',
+  'Vegetables and coconut',
+  'Milk',
+  'Gas cylinders',
+  'Cook salary',
+  'Additional cook salary',
+  'Sweeper salary',
+  'Electricity',
+  'Paper bill',
+  'Cleaning accessories',
+  'Waste disposal',
+  'Other'
+];
 
 export default function AdminExpenses() {
   const [expenses, setExpenses] = useState([]);
   const [summary, setSummary] = useState(null);
+  const [categories, setCategories] = useState(DEFAULT_CATEGORIES);
   const [loading, setLoading] = useState(true);
   const [period, setPeriod] = useState('all');
   const [room, setRoom] = useState('all');
@@ -27,6 +41,17 @@ export default function AdminExpenses() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [addError, setAddError] = useState('');
   const [addSuccess, setAddSuccess] = useState('');
+
+  const fetchCategories = async () => {
+    try {
+      const res = await api.get('/expenses/categories');
+      if (res.data.success && Array.isArray(res.data.data) && res.data.data.length > 0) {
+        setCategories(res.data.data);
+      }
+    } catch (e) {
+      // fallback to DEFAULT_CATEGORIES
+    }
+  };
 
   const fetchExpenses = async () => {
     try {
@@ -46,6 +71,10 @@ export default function AdminExpenses() {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    fetchCategories();
+  }, []);
 
   useEffect(() => {
     fetchExpenses();
@@ -376,7 +405,7 @@ export default function AdminExpenses() {
                   onChange={(e) => setNewCategory(e.target.value)}
                   className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-xl"
                 >
-                  {CATEGORIES.map((c) => (
+                  {categories.map((c) => (
                     <option key={c} value={c}>{c}</option>
                   ))}
                 </select>

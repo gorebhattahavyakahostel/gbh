@@ -5,15 +5,184 @@ from app.common.response import success_response, error_response
 from app.common.auth_middleware import jwt_required, roles_required
 from app.audit.service import log_audit_event
 from app.common.security import hash_password
+from app.common.decimal_util import to_decimal
+from app.bills.service import calculate_monthly_bill_split
+from app.common.timezone import get_current_billing_period
 
 rooms_bp = Blueprint("rooms", __name__)
 
 @rooms_bp.route("", methods=["GET"])
 @jwt_required
 def list_rooms():
-    """List all 19 mess rooms with representative and active status."""
+    """List all 19 mess rooms with representative, active status, student count, and monthly rent."""
     rooms = list(mongo.db.rooms.find().sort("room_number", 1))
+    
+    # Precompute student counts by room
+    pipeline = [
+        {"$match": {"account_status": {"$ne": "inactive"}}},
+        {"$group": {"_id": "$hostel_room_number", "count": {"$sum": 1}}}
+    ]
+    counts_raw = list(mongo.db.students.aggregate(pipeline))
+    count_map = {}
+    for c in counts_raw:
+        k = str(c.get("_id", "")).strip()
+        count_map[k] = c.get("count", 0)
+
+    for r in rooms:
+        r_num = r.get("room_number")
+        r_str = str(r_num)
+        # Default rent: ₹2000 for 301, ₹1200 standard default
+        default_rent = 2000.0 if r_num == 301 else 1200.0
+        r["monthly_rent"] = float(to_decimal(r.get("monthly_rent", default_rent)))
+        r["student_count"] = count_map.get(r_str, 0) + count_map.get(r_num, 0) if r_str != r_num else count_map.get(r_str, 0)
+
     return success_response(rooms)
+
+@rooms_bp.route("/<int:room_number>/details", methods=["GET"])
+@jwt_required
+def get_room_details(room_number):
+    """
+    Get room details, all residing students, and automatic bill calculation
+    based on uploaded expenses for the selected period.
+    """
+    room = mongo.db.rooms.find_one({"room_number": room_number})
+    if not room:
+        return error_response(f"Room {room_number} not found.", 404)
+
+    period = request.args.get("period", "").strip() or get_current_billing_period()
+    default_rent = 2000.0 if room_number == 301 else 1200.0
+    monthly_rent = float(to_decimal(room.get("monthly_rent", default_rent)))
+
+    # Fetch all students living in this room
+    residents = list(mongo.db.students.find({
+        "hostel_room_number": {"$in": [room_number, str(room_number)]}
+    }).sort("name", 1))
+
+    # Calculate overall monthly bill split for the period
+    bill_split = calculate_monthly_bill_split(period)
+    split_students_by_id = {s["student_id"]: s for s in bill_split.get("students", [])}
+
+    student_details = []
+    total_days_present = 0
+    total_mess_bill = 0.0
+    total_room_rent = 0.0
+    total_payable = 0.0
+
+    for s in residents:
+        s_id = s.get("student_id")
+        split_data = split_students_by_id.get(s_id)
+        
+        if split_data:
+            days_in_month = split_data.get("days_in_month", 30)
+            reduction_days = split_data.get("reduction_days", 0)
+            days_present = split_data.get("days_present", 30)
+            food_cost = split_data.get("food_cost", 0.0)
+            common_cost = split_data.get("common_cost", 0.0)
+            mess_bill = split_data.get("mess_bill", 0.0)
+            s_rent = split_data.get("room_rent", monthly_rent)
+            s_payable = split_data.get("total_payable", mess_bill + s_rent)
+        else:
+            # Fallback if student not in active split
+            days_in_month = 30
+            reduction_days = 0
+            days_present = 30
+            food_cost = 0.0
+            common_cost = bill_split.get("common_charge", 0.0)
+            mess_bill = common_cost
+            s_rent = monthly_rent
+            s_payable = mess_bill + s_rent
+
+        total_days_present += days_present
+        total_mess_bill += mess_bill
+        total_room_rent += s_rent
+        total_payable += s_payable
+
+        student_details.append({
+            "student_id": s_id,
+            "name": s.get("name", "Student"),
+            "email": s.get("email", ""),
+            "mobile": s.get("mobile", ""),
+            "account_status": s.get("account_status", "active"),
+            "days_in_month": days_in_month,
+            "reduction_days": reduction_days,
+            "days_present": days_present,
+            "food_cost": round(food_cost, 2),
+            "common_cost": round(common_cost, 2),
+            "mess_bill": round(mess_bill, 2),
+            "room_rent": round(s_rent, 2),
+            "total_payable": round(s_payable, 2)
+        })
+
+    return success_response({
+        "room_number": room_number,
+        "floor": room.get("floor"),
+        "is_current_active": room.get("is_current_active", False),
+        "monthly_rent": monthly_rent,
+        "representative": room.get("representative", {}),
+        "period": period,
+        "mpd": bill_split.get("mpd", 0.0),
+        "common_charge": bill_split.get("common_charge", 0.0),
+        "total_food_cost": bill_split.get("total_food_cost", 0.0),
+        "total_common_cost": bill_split.get("total_common_cost", 0.0),
+        "total_students": len(student_details),
+        "summary": {
+            "total_days_present": total_days_present,
+            "total_mess_bill": round(total_mess_bill, 2),
+            "total_room_rent": round(total_room_rent, 2),
+            "total_payable": round(total_payable, 2)
+        },
+        "students": student_details
+    })
+
+@rooms_bp.route("/<int:room_number>/rent", methods=["PUT"])
+@jwt_required
+@roles_required("admin")
+def update_room_rent(room_number):
+    """Admin updates the fixed monthly rent for a specific room."""
+    room = mongo.db.rooms.find_one({"room_number": room_number})
+    if not room:
+        return error_response(f"Room {room_number} not found.", 404)
+
+    data = request.get_json() or {}
+    try:
+        new_rent = float(data.get("monthly_rent", 0))
+        if new_rent < 0:
+            return error_response("Monthly rent cannot be negative.", 400)
+    except (ValueError, TypeError):
+        return error_response("Valid numeric monthly rent required.", 400)
+
+    # 1. Update room record
+    mongo.db.rooms.update_one(
+        {"room_number": room_number},
+        {"$set": {
+            "monthly_rent": new_rent,
+            "updated_at": datetime.now(timezone.utc)
+        }}
+    )
+
+    # 2. Update all students residing in this room
+    mongo.db.students.update_many(
+        {"hostel_room_number": {"$in": [room_number, str(room_number)]}},
+        {"$set": {
+            "monthly_rent": new_rent,
+            "updated_at": datetime.now(timezone.utc)
+        }}
+    )
+
+    log_audit_event(
+        actor=g.current_user["email"],
+        actor_role="admin",
+        action="ROOM_RENT_UPDATED",
+        target_type="room",
+        target_id=str(room_number),
+        new_values={"monthly_rent": new_rent},
+        ip_address=request.remote_addr or ""
+    )
+
+    return success_response(
+        {"room_number": room_number, "monthly_rent": new_rent},
+        f"Room {room_number} rent updated to ₹{new_rent:,.2f} per month."
+    )
 
 @rooms_bp.route("/<int:room_number>", methods=["PUT"])
 @jwt_required

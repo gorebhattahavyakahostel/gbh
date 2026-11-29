@@ -51,9 +51,12 @@ def test_reduction_past_month_fails(client, student1_token):
 def test_reduction_cross_month_fails(client, student1_token):
     """Cross-month reduction is rejected."""
     period = get_current_billing_period()
+    parts = period.split("-")
+    y, m = int(parts[0]), int(parts[1])
+    next_p = f"{y+1}-01" if m == 12 else f"{y}-{m+1:02d}"
     res = client.post("/api/v1/reductions/apply", json={
         "from_date": f"{period}-28",
-        "to_date": "2026-12-02",
+        "to_date": f"{next_p}-02",
         "reason": "Cross month holidays"
     }, headers={"Authorization": f"Bearer {student1_token}"})
     assert res.status_code == 400

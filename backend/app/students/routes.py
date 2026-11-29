@@ -38,34 +38,61 @@ def get_student_dashboard():
     if not student:
         return error_response("Student record not found.", 404)
 
-    now_local = get_now_local()
-    current_period = get_current_billing_period()
-    year = now_local.year
-    month = now_local.month
-    _, total_calendar_days = calendar.monthrange(year, month)
+    active_period = get_current_billing_period()
+    selected_period = request.args.get("period", "").strip() or active_period
+
+    try:
+        p_parts = selected_period.split("-")
+        p_year = int(p_parts[0])
+        p_month = int(p_parts[1])
+        total_calendar_days = calendar.monthrange(p_year, p_month)[1]
+    except Exception:
+        now_local = get_now_local()
+        total_calendar_days = calendar.monthrange(now_local.year, now_local.month)[1]
 
     reductions = list(mongo.db.reductions.find({
         "student_id": student_id,
-        "billing_period": current_period
+        "billing_period": selected_period
     }))
 
     approved_days = 0
+    approved_count = 0
+    pending_days = 0
     pending_count = 0
+    rejected_days = 0
     rejected_count = 0
+
     for r in reductions:
         status = r.get("status")
+        days = int(r.get("total_days", 0))
         if status == "approved":
-            approved_days += r.get("total_days", 0)
+            approved_days += days
+            approved_count += 1
         elif status == "pending":
+            pending_days += days
             pending_count += 1
         elif status == "rejected":
+            rejected_days += days
             rejected_count += 1
 
     remaining_billable_days = max(0, total_calendar_days - approved_days)
 
-    recent_reductions = list(mongo.db.reductions.find({
-        "student_id": student_id
-    }).sort("submitted_at", -1).limit(5))
+    # Fetch available periods for student dropdown
+    student_periods = mongo.db.reductions.distinct("billing_period", {"student_id": student_id})
+    all_periods = sorted(list(set(student_periods + [active_period, "2026-11", "2026-10"])), reverse=True)
+
+    # Recent reductions for the selected period (fallback to all recent if empty)
+    period_reductions = list(mongo.db.reductions.find({
+        "student_id": student_id,
+        "billing_period": selected_period
+    }).sort("submitted_at", -1).limit(10))
+
+    if not period_reductions:
+        recent_reductions = list(mongo.db.reductions.find({
+            "student_id": student_id
+        }).sort("submitted_at", -1).limit(5))
+    else:
+        recent_reductions = period_reductions
 
     recent_notifications = list(mongo.db.notifications.find({
         "recipient_email": user["email"]
@@ -74,10 +101,15 @@ def get_student_dashboard():
     return success_response({
         "profile": student,
         "metrics": {
-            "billing_period": current_period,
+            "billing_period": selected_period,
+            "active_billing_period": active_period,
+            "available_periods": all_periods,
             "total_calendar_days": total_calendar_days,
             "approved_reduction_days": approved_days,
+            "approved_reduction_requests": approved_count,
+            "pending_reduction_days": pending_days,
             "pending_reduction_requests": pending_count,
+            "rejected_reduction_days": rejected_days,
             "rejected_reduction_requests": rejected_count,
             "remaining_billable_days": remaining_billable_days
         },

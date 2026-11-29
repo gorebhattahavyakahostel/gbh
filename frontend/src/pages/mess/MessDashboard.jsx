@@ -97,7 +97,7 @@ export default function MessDashboard() {
         <StatCard
           title="Approved Reductions"
           value={data.approved_reductions}
-          subtitle="Absence approved"
+          subtitle={`${data.approved_reduction_days || 0} days sanctioned`}
           icon={CheckCircle2}
           color="emerald"
         />

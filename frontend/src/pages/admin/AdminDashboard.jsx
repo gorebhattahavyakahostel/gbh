@@ -106,21 +106,21 @@ export default function AdminDashboard() {
         <StatCard
           title="Pending Reductions"
           value={data.pending_reductions}
-          subtitle="Awaiting decision"
+          subtitle={`${data.pending_reduction_days || 0} days awaiting`}
           icon={Clock}
           color="amber"
         />
         <StatCard
           title="Approved Reductions"
           value={data.approved_reductions}
-          subtitle="Sanctioned absences"
+          subtitle={`${data.approved_reduction_days || 0} days sanctioned`}
           icon={CheckCircle2}
           color="emerald"
         />
         <StatCard
           title="Rejected Reductions"
           value={data.rejected_reductions}
-          subtitle="Declined requests"
+          subtitle={`${data.rejected_reduction_days || 0} days declined`}
           icon={XCircle}
           color="rose"
         />

@@ -15,7 +15,7 @@ import StudentDashboard from './pages/student/StudentDashboard';
 import StudentProfile from './pages/student/StudentProfile';
 import ApplyReduction from './pages/student/ApplyReduction';
 import ReductionHistory from './pages/student/ReductionHistory';
-import MyBillsComingSoon from './pages/student/MyBillsComingSoon';
+import MyBill from './pages/student/MyBill';
 
 // Mess Representative Pages
 import MessDashboard from './pages/mess/MessDashboard';
@@ -24,6 +24,7 @@ import ReductionManagement from './pages/mess/ReductionManagement';
 import MonthlyExpenses from './pages/mess/MonthlyExpenses';
 import MessReports from './pages/mess/MessReports';
 import MessRotation from './pages/mess/MessRotation';
+import MessBillSplit from './pages/mess/MessBillSplit';
 
 // Admin Pages
 import AdminDashboard from './pages/admin/AdminDashboard';
@@ -34,6 +35,7 @@ import AdminRotation from './pages/admin/AdminRotation';
 import AdminReductions from './pages/admin/AdminReductions';
 import AdminExpenses from './pages/admin/AdminExpenses';
 import AdminReports from './pages/admin/AdminReports';
+import AdminBillSplit from './pages/admin/AdminBillSplit';
 import AdminAuditLogs from './pages/admin/AdminAuditLogs';
 import AdminSettings from './pages/admin/AdminSettings';
 
@@ -122,7 +124,7 @@ export default function App() {
               path="/student/my-bills"
               element={
                 <ProtectedRoute allowedRoles={['student']}>
-                  <MyBillsComingSoon />
+                  <MyBill />
                 </ProtectedRoute>
               }
             />
@@ -157,6 +159,14 @@ export default function App() {
               element={
                 <ProtectedRoute allowedRoles={['mess_representative', 'admin']}>
                   <MonthlyExpenses />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/mess/bill-split"
+              element={
+                <ProtectedRoute allowedRoles={['mess_representative', 'admin']}>
+                  <MessBillSplit />
                 </ProtectedRoute>
               }
             />
@@ -231,6 +241,14 @@ export default function App() {
               element={
                 <ProtectedRoute allowedRoles={['admin']}>
                   <AdminExpenses />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/bill-split"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminBillSplit />
                 </ProtectedRoute>
               }
             />

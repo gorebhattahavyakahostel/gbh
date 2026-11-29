@@ -197,6 +197,17 @@ def seed_database():
             "monthly_rent": to_decimal128("3200.00"),
             "account_status": "active",
             "password": "Student@GBH004!"
+        },
+        {
+            "student_id": "GBH-2026-005",
+            "name": "A S Shridatta Aigal",
+            "email": "shriaigal@gmail.com",
+            "mobile": "6363352453",
+            "hostel_room_number": 206,
+            "joining_date": "2026-11-01",
+            "monthly_rent": to_decimal128("3500.00"),
+            "account_status": "active",
+            "password": "Student@GBH2026!"
         }
     ]
 
@@ -231,3 +242,39 @@ def seed_database():
             "started_at": now_utc,
             "created_at": now_utc
         })
+
+    # 8. Seed sample expenses from official GBH bill document if empty
+    if db.monthly_expenses.count_documents({}) == 0:
+        sample_expenses = [
+            # October 2026
+            {"category": "Vegetables and coconut", "amount": to_decimal128("29477.00"), "description": "Weekly vegetable supplies", "billing_period": "2026-10", "expense_date": "2026-10-15", "room_number": 204},
+            {"category": "Provisions", "amount": to_decimal128("75166.00"), "description": "Rice, grains, pulses, spices", "billing_period": "2026-10", "expense_date": "2026-10-10", "room_number": 204},
+            {"category": "Milk", "amount": to_decimal128("28674.00"), "description": "Daily dairy supply (531 ltr)", "billing_period": "2026-10", "expense_date": "2026-10-31", "room_number": 204},
+            {"category": "Gas cylinders", "amount": to_decimal128("21874.00"), "description": "Commercial kitchen cylinders", "billing_period": "2026-10", "expense_date": "2026-10-05", "room_number": 204},
+            {"category": "Cook salary", "amount": to_decimal128("24000.00"), "description": "Monthly head cook wages", "billing_period": "2026-10", "expense_date": "2026-10-30", "room_number": 204},
+            {"category": "Additional cook salary", "amount": to_decimal128("2000.00"), "description": "Festival/substitute cook wages", "billing_period": "2026-10", "expense_date": "2026-10-30", "room_number": 204},
+            {"category": "Sweeper salary", "amount": to_decimal128("10483.00"), "description": "Mess cleaning staff salary", "billing_period": "2026-10", "expense_date": "2026-10-30", "room_number": 204},
+            {"category": "Electricity", "amount": to_decimal128("22997.00"), "description": "Mesco power utility bill", "billing_period": "2026-10", "expense_date": "2026-10-20", "room_number": 204},
+            {"category": "Paper bill", "amount": to_decimal128("180.00"), "description": "Monthly newspapers", "billing_period": "2026-10", "expense_date": "2026-10-30", "room_number": 204},
+            {"category": "Cleaning accessories", "amount": to_decimal128("1000.00"), "description": "Detergents and sanitizers", "billing_period": "2026-10", "expense_date": "2026-10-12", "room_number": 204},
+            {"category": "Other", "amount": to_decimal128("4404.00"), "description": "Waste disposal and miscellaneous", "billing_period": "2026-10", "expense_date": "2026-10-28", "room_number": 204},
+
+            # November 2026 (Active)
+            {"category": "Vegetables and coconut", "amount": to_decimal128("28500.00"), "description": "Vegetables, coconut, and greens", "billing_period": "2026-11", "expense_date": "2026-11-15", "room_number": 206},
+            {"category": "Provisions", "amount": to_decimal128("72400.00"), "description": "Rice, dal, oil, groceries", "billing_period": "2026-11", "expense_date": "2026-11-10", "room_number": 206},
+            {"category": "Milk", "amount": to_decimal128("26800.00"), "description": "Monthly milk supply", "billing_period": "2026-11", "expense_date": "2026-11-28", "room_number": 206},
+            {"category": "Gas cylinders", "amount": to_decimal128("20000.00"), "description": "Refills (HP Gas)", "billing_period": "2026-11", "expense_date": "2026-11-08", "room_number": 206},
+            {"category": "Cook salary", "amount": to_decimal128("24000.00"), "description": "Head cook remuneration", "billing_period": "2026-11", "expense_date": "2026-11-29", "room_number": 206},
+            {"category": "Additional cook salary", "amount": to_decimal128("2000.00"), "description": "Assistant cook allowance", "billing_period": "2026-11", "expense_date": "2026-11-29", "room_number": 206},
+            {"category": "Sweeper salary", "amount": to_decimal128("12000.00"), "description": "Kitchen sanitation staff", "billing_period": "2026-11", "expense_date": "2026-11-29", "room_number": 206},
+            {"category": "Electricity", "amount": to_decimal128("21500.00"), "description": "Hostel electricity bill", "billing_period": "2026-11", "expense_date": "2026-11-20", "room_number": 206},
+            {"category": "Paper bill", "amount": to_decimal128("180.00"), "description": "News daily subscription", "billing_period": "2026-11", "expense_date": "2026-11-29", "room_number": 206},
+            {"category": "Cleaning accessories", "amount": to_decimal128("1000.00"), "description": "Soaps and brooms", "billing_period": "2026-11", "expense_date": "2026-11-14", "room_number": 206},
+            {"category": "Waste disposal", "amount": to_decimal128("1000.00"), "description": "Municipal waste disposal", "billing_period": "2026-11", "expense_date": "2026-11-29", "room_number": 206},
+            {"category": "Other", "amount": to_decimal128("3500.00"), "description": "Kitchen maintenance and repairs", "billing_period": "2026-11", "expense_date": "2026-11-25", "room_number": 206},
+        ]
+        for se in sample_expenses:
+            se["created_by"] = "admin@gbh.local"
+            se["created_at"] = now_utc
+            se["updated_at"] = now_utc
+            db.monthly_expenses.insert_one(se)

@@ -15,6 +15,49 @@ from app.audit.service import log_audit_event
 
 expenses_bp = Blueprint("expenses", __name__)
 
+CATEGORY_ALIASES = {
+    "milk & dairy": "Milk",
+    "dairy": "Milk",
+    "milk": "Milk",
+    "vegetables": "Vegetables and coconut",
+    "vegetable": "Vegetables and coconut",
+    "vegetables and coconut": "Vegetables and coconut",
+    "coconut": "Vegetables and coconut",
+    "provisions": "Provisions",
+    "provision": "Provisions",
+    "fuel & gas": "Gas cylinders",
+    "fuel": "Gas cylinders",
+    "gas": "Gas cylinders",
+    "gas cylinders": "Gas cylinders",
+    "cook salary": "Cook salary",
+    "additional cook salary": "Additional cook salary",
+    "sweeper salary": "Sweeper salary",
+    "electricity": "Electricity",
+    "power": "Electricity",
+    "paper bill": "Paper bill",
+    "cleaning": "Cleaning accessories",
+    "cleaning accessories": "Cleaning accessories",
+    "waste disposal": "Waste disposal",
+    "maintenance": "Other",
+    "other": "Other",
+}
+
+def normalize_category(cat: str):
+    """Normalize common category aliases and casing to canonical configured categories."""
+    if not cat:
+        return cat
+    cat_clean = cat.strip()
+    cat_lower = cat_clean.lower()
+    
+    if cat_lower in CATEGORY_ALIASES:
+        return CATEGORY_ALIASES[cat_lower]
+
+    for allowed in get_allowed_categories():
+        if allowed.lower() == cat_lower:
+            return allowed
+            
+    return cat_clean
+
 def get_allowed_categories():
     """Retrieve configured expense categories from DB or fallback."""
     cfg = mongo.db.settings.find_one({"key": "system_config"})
@@ -74,8 +117,9 @@ def add_expense():
             )
 
     categories = get_allowed_categories()
+    category = normalize_category(category)
     if category not in categories:
-        return error_response(f"Invalid category '{category}'. Must be one of configured categories.", 400)
+        return error_response(f"Invalid category '{category}'. Must be one of configured categories: {', '.join(categories)}", 400)
 
     try:
         dec_amount = to_decimal(amount_str)
@@ -283,9 +327,11 @@ def edit_expense(expense_id):
     if "description" in data and data["description"]:
         updates["description"] = data["description"].strip()
         new_values["description"] = updates["description"]
-    if "category" in data and data["category"] in get_allowed_categories():
-        updates["category"] = data["category"]
-        new_values["category"] = updates["category"]
+    if "category" in data:
+        norm_cat = normalize_category(data["category"])
+        if norm_cat in get_allowed_categories():
+            updates["category"] = norm_cat
+            new_values["category"] = updates["category"]
     if "amount" in data:
         dec = to_decimal(data["amount"])
         if dec <= Decimal("0.00"):

@@ -39,6 +39,13 @@ def admin_token(client):
 
 @pytest.fixture
 def active_rep_token(client):
+    from app.common.security import _rate_limit_cache
+    _rate_limit_cache.clear()
+    mongo.db.users.update_one(
+        {"email": "rep206@gbh.local"},
+        {"$set": {"is_active": True, "failed_login_attempts": 0, "lockout_until": None}}
+    )
+    mongo.db.rooms.update_one({"room_number": 206}, {"$set": {"is_current_active": True}})
     res = client.post("/api/v1/auth/login", json={
         "email": "rep206@gbh.local",
         "password": "MessRep@206!"
@@ -60,18 +67,22 @@ def inactive_rep_token(client):
 
 @pytest.fixture
 def student1_token(client):
+    from app.common.security import _rate_limit_cache
+    _rate_limit_cache.clear()
     res = client.post("/api/v1/auth/login", json={
-        "email": "aarav.sharma@gbh.local",
-        "password": "Student@GBH001!"
+        "email": "shrikrishna.hegde.102@gbh.local",
+        "password": "Student@GBH2026!"
     })
     assert res.status_code == 200
     return res.get_json()["data"]["token"]
 
 @pytest.fixture
 def student2_token(client):
+    from app.common.security import _rate_limit_cache
+    _rate_limit_cache.clear()
     res = client.post("/api/v1/auth/login", json={
-        "email": "rohan.verma@gbh.local",
-        "password": "Student@GBH002!"
+        "email": "tejas.bhat.102@gbh.local",
+        "password": "Student@GBH2026!"
     })
     assert res.status_code == 200
     return res.get_json()["data"]["token"]

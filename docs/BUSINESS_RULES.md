@@ -32,5 +32,33 @@
 - Supporting bill receipts must be verified PDFs or images.
 - Deletions and edits require mandatory remarks and are audited.
 
-## 5. Deferred Billing Policy
-Individual student mess fee calculations, per-day mess rates, and deductions are deferred until official administrative formulas are supplied. Uploaded bills represent operational expense receipts, not student fee invoices.
+## 5. Official Mess & Rent Bill Split Policy (Gore Bhat Havyaka Hostel)
+
+Every month's expenses are split into two groups, plus room rent:
+
+### Group A: Food Cost (Shared by Days Present)
+- **Categories**: Vegetables & coconut, provisions, milk.
+- **Days Present**: `Days in Month - Approved Reduction Days` (from reduction book/portal).
+- **M.P.D (Mess Per Day)**: `Total Food Cost ÷ Total Student-Days`
+- Students pay food cost only for the days they are physically present in the hostel (`Days Present × M.P.D`).
+
+### Group B: Common Cost (Shared Equally by All Residents)
+- **Categories**: Gas cylinders, cook salary, additional cook salary, sweeper salary, electricity (current bill), paper bill, cleaning accessories, waste disposal, others.
+- **Common Charge**: `Total Common Cost ÷ Number of Students`
+- Shared equally by all students, even someone with 0 days present.
+
+### Group C: Room Rent (Fixed per student)
+- **Standard**: ₹1,200 per student per month.
+- **Room 301**: ₹2,000 per student per month.
+
+### Student Bill Formula
+- `Mess Bill = Round((Days Present × M.P.D) + Common Charge, 0)`
+- `Total Payable = Mess Bill + Room Rent`
+
+### Reconciliation & Verification
+- `Sum of all mess bills = Total food cost + Total common cost`
+- `Sum of all rent = Number of students × ₹1,200 (plus extra for Room 301)`
+
+### Payment Terms & Penalties
+- **Due Date**: 10th of the following month (Pay in cash to R S Hegde).
+- **Fines**: ₹10 per day from 11th to 15th, then ₹20 per day after the 15th for any unpaid part of the bill.

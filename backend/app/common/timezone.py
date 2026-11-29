@@ -20,7 +20,12 @@ def get_current_billing_period() -> str:
     """
     try:
         from app.extensions import mongo
-        active_bp = mongo.db.billing_periods.find_one({"status": "active"})
+        active_bp = mongo.db.billing_periods.find_one({
+            "$or": [
+                {"status": "active"},
+                {"is_active": True}
+            ]
+        })
         if active_bp and active_bp.get("period"):
             return active_bp["period"]
     except Exception:
