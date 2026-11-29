@@ -1,0 +1,199 @@
+import React, { useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { 
+  Building2, Users, FileText, Receipt, ArrowLeftRight, Bell, Settings, 
+  LogOut, Sun, Moon, Menu, X, Shield, Calendar, UserCheck, CheckCircle2, AlertTriangle
+} from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
+
+export default function DashboardLayout({ children }) {
+  const { user, logout } = useAuth();
+  const { theme, toggleTheme } = useTheme();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const handleLogout = async () => {
+    await logout();
+    navigate('/login');
+  };
+
+  // Build navigation items based strictly on verified user role
+  let navItems = [];
+  if (user?.role === 'student') {
+    navItems = [
+      { name: 'Dashboard', path: '/student/dashboard', icon: Building2 },
+      { name: 'My Profile', path: '/student/profile', icon: UserCheck },
+      { name: 'Apply Reduction', path: '/student/apply-reduction', icon: Calendar },
+      { name: 'Reduction History', path: '/student/reductions', icon: FileText },
+      { name: 'My Bills — Coming Soon', path: '/student/my-bills', icon: Receipt },
+      { name: 'Notifications', path: '/notifications', icon: Bell },
+    ];
+  } else if (user?.role === 'mess_representative') {
+    navItems = [
+      { name: 'Mess Dashboard', path: '/mess/dashboard', icon: Building2 },
+      { name: 'Student Management', path: '/mess/students', icon: Users },
+      { name: 'Reduction Management', path: '/mess/reductions', icon: FileText },
+      { name: 'Monthly Expenses', path: '/mess/expenses', icon: Receipt },
+      { name: 'Expense & PDF Reports', path: '/mess/reports', icon: FileText },
+      { name: 'Mess Rotation & Handover', path: '/mess/rotation', icon: ArrowLeftRight },
+      { name: 'Notifications', path: '/notifications', icon: Bell },
+    ];
+  } else if (user?.role === 'admin') {
+    navItems = [
+      { name: 'Admin Dashboard', path: '/admin/dashboard', icon: Building2 },
+      { name: 'Students', path: '/admin/students', icon: Users },
+      { name: 'Mess Rooms (19)', path: '/admin/rooms', icon: Building2 },
+      { name: 'Mess Accounts', path: '/admin/mess-accounts', icon: Shield },
+      { name: 'Mess Rotation & Handovers', path: '/admin/rotation', icon: ArrowLeftRight },
+      { name: 'Reductions', path: '/admin/reductions', icon: FileText },
+      { name: 'Monthly Expenses', path: '/admin/expenses', icon: Receipt },
+      { name: 'Reports & Exports', path: '/admin/reports', icon: FileText },
+      { name: 'Audit Logs', path: '/admin/audit-logs', icon: Shield },
+      { name: 'Settings', path: '/admin/settings', icon: Settings },
+      { name: 'Notifications', path: '/notifications', icon: Bell },
+    ];
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col md:flex-row transition-colors">
+      {/* Mobile Header */}
+      <div className="md:hidden flex items-center justify-between p-4 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
+        <div className="flex items-center gap-2">
+          <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center text-white font-bold text-lg">
+            G
+          </div>
+          <span className="font-bold text-lg text-slate-900 dark:text-white">GBH</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={toggleTheme}
+            className="p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+            aria-label="Toggle Theme"
+          >
+            {theme === 'dark' ? <Sun className="w-5 h-5 text-amber-400" /> : <Moon className="w-5 h-5" />}
+          </button>
+          <button
+            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+            className="p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+          </button>
+        </div>
+      </div>
+
+      {/* Sidebar for Desktop */}
+      <aside className={`fixed inset-y-0 left-0 z-50 w-64 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col transition-transform md:translate-x-0 ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'} md:static`}>
+        {/* Brand Header */}
+        <div className="p-6 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center text-white font-black text-xl shadow-xs">
+              G
+            </div>
+            <div>
+              <h1 className="font-bold text-lg tracking-tight text-slate-900 dark:text-white">GBH</h1>
+              <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Mess Management</p>
+            </div>
+          </div>
+        </div>
+
+        {/* Role & Active Room Banner */}
+        <div className="px-4 py-3 mx-4 my-3 bg-slate-100 dark:bg-slate-800/60 rounded-xl border border-slate-200/60 dark:border-slate-700/60 text-xs">
+          <div className="flex items-center justify-between font-semibold text-slate-700 dark:text-slate-300">
+            <span className="capitalize">{user?.role?.replace('_', ' ')}</span>
+            {user?.role === 'mess_representative' && (
+              <span className={`px-2 py-0.5 rounded text-[11px] ${user?.is_active_room ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-300' : 'bg-rose-100 text-rose-800'}`}>
+                {user?.is_active_room ? `Room ${user?.assigned_room} (Active)` : `Room ${user?.assigned_room} (Inactive)`}
+              </span>
+            )}
+          </div>
+          {user?.active_room_number && (
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+              Active Mess: <strong>Room {user.active_room_number}</strong>
+            </p>
+          )}
+        </div>
+
+        {/* Navigation Links */}
+        <nav className="flex-1 px-3 py-2 space-y-1 overflow-y-auto">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const isActive = location.pathname === item.path;
+            return (
+              <Link
+                key={item.path}
+                to={item.path}
+                onClick={() => setMobileMenuOpen(false)}
+                className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors ${
+                  isActive
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <Icon className={`w-5 h-5 ${isActive ? 'text-white' : 'text-slate-400 dark:text-slate-500'}`} />
+                <span>{item.name}</span>
+              </Link>
+            );
+          })}
+        </nav>
+
+        {/* Footer Actions */}
+        <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
+          <div className="flex items-center justify-between px-2 text-xs text-slate-500 dark:text-slate-400">
+            <span className="truncate max-w-[130px]">{user?.email}</span>
+            <button
+              onClick={toggleTheme}
+              className="p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+              title="Toggle Theme"
+            >
+              {theme === 'dark' ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
+            </button>
+          </div>
+          <button
+            onClick={handleLogout}
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-sm font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+          >
+            <LogOut className="w-4 h-4" />
+            <span>Sign Out</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content Area */}
+      <main className="flex-1 flex flex-col min-w-0 overflow-y-auto">
+        <header className="hidden md:flex items-center justify-between px-8 py-4 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 sticky top-0 z-20">
+          <div>
+            <h2 className="text-xl font-bold text-slate-900 dark:text-white">
+              {navItems.find((n) => n.path === location.pathname)?.name || 'GBH Portal'}
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Hostel Mess Management System
+            </p>
+          </div>
+          <div className="flex items-center gap-4">
+            <Link
+              to="/notifications"
+              className="relative p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              title="Notifications"
+            >
+              <Bell className="w-5 h-5" />
+            </Link>
+            <div className="text-right">
+              <p className="text-sm font-semibold text-slate-900 dark:text-white leading-tight">
+                {user?.name || user?.email}
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 capitalize">
+                {user?.role?.replace('_', ' ')}
+              </p>
+            </div>
+          </div>
+        </header>
+
+        <div className="flex-1 p-4 md:p-8">
+          {children}
+        </div>
+      </main>
+    </div>
+  );
+}

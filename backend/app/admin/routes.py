@@ -1,0 +1,198 @@
+from flask import Blueprint, request, g
+from decimal import Decimal
+from datetime import datetime, timezone
+from bson import ObjectId
+from app.extensions import mongo
+from app.common.response import success_response, error_response
+from app.common.auth_middleware import jwt_required, roles_required, get_current_active_room_info
+from app.common.timezone import get_current_billing_period
+from app.common.decimal_util import to_decimal, format_inr
+from app.audit.service import log_audit_event
+
+admin_bp = Blueprint("admin", __name__)
+
+@admin_bp.route("/dashboard", methods=["GET"])
+@jwt_required
+@roles_required("admin")
+def get_admin_dashboard():
+    """Admin Master Dashboard Aggregates."""
+    current_period = get_current_billing_period()
+    active_room = get_current_active_room_info()
+
+    total_students = mongo.db.students.count_documents({})
+    active_students = mongo.db.students.count_documents({"account_status": "active"})
+    total_rooms = mongo.db.rooms.count_documents({})
+
+    pending_reductions = mongo.db.reductions.count_documents({"billing_period": current_period, "status": "pending"})
+    approved_reductions = mongo.db.reductions.count_documents({"billing_period": current_period, "status": "approved"})
+    rejected_reductions = mongo.db.reductions.count_documents({"billing_period": current_period, "status": "rejected"})
+
+    expenses = list(mongo.db.monthly_expenses.find({"billing_period": current_period}))
+    expense_count = len(expenses)
+    monthly_expenses_sum = sum((to_decimal(e.get("amount")) for e in expenses), Decimal("0.00"))
+
+    # All-time / all-months institutional totals for Admin
+    all_expenses = list(mongo.db.monthly_expenses.find({}))
+    all_time_expenses_sum = sum((to_decimal(e.get("amount")) for e in all_expenses), Decimal("0.00"))
+    all_time_expense_count = len(all_expenses)
+
+    pending_handovers = mongo.db.handover_records.count_documents({"status": "submitted"})
+
+    latest_rotation = mongo.db.mess_rotations.find_one(
+        {"previous_billing_period": current_period},
+        sort=[("proposed_at", -1)]
+    )
+    upcoming_room = latest_rotation.get("upcoming_room") if latest_rotation else None
+
+    recent_audits = list(mongo.db.audit_logs.find().sort("timestamp", -1).limit(8))
+
+    return success_response({
+        "total_students": total_students,
+        "active_students": active_students,
+        "total_rooms": total_rooms,
+        "current_active_room": active_room.get("room_number") if active_room else None,
+        "upcoming_room": upcoming_room,
+        "active_billing_period": current_period,
+        "pending_reductions": pending_reductions,
+        "approved_reductions": approved_reductions,
+        "rejected_reductions": rejected_reductions,
+        "monthly_expenses": float(monthly_expenses_sum),
+        "formatted_monthly_expenses": format_inr(monthly_expenses_sum),
+        "expense_count": expense_count,
+        "all_time_monthly_expenses": float(all_time_expenses_sum),
+        "formatted_all_time_expenses": format_inr(all_time_expenses_sum),
+        "all_time_expense_count": all_time_expense_count,
+        "pending_handovers": pending_handovers,
+        "recent_activities": recent_audits
+    })
+
+@admin_bp.route("/audit-logs", methods=["GET"])
+@jwt_required
+@roles_required("admin")
+def get_audit_logs():
+    """Retrieve filtered audit trail."""
+    action = request.args.get("action")
+    actor = request.args.get("actor")
+    limit = int(request.args.get("limit", 50))
+
+    query = {}
+    if action:
+        query["action"] = action
+    if actor:
+        query["actor"] = {"$regex": actor, "$options": "i"}
+
+    logs = list(mongo.db.audit_logs.find(query).sort("timestamp", -1).limit(limit))
+    return success_response(logs)
+
+@admin_bp.route("/settings", methods=["GET"])
+@jwt_required
+@roles_required("admin")
+def get_settings():
+    """Get configurable system settings."""
+    cfg = mongo.db.settings.find_one({"key": "system_config"})
+    if not cfg:
+        return error_response("Settings not initialized.", 500)
+    # Ensure no secrets or passwords leaked
+    safe_cfg = {
+        "hostel_name": cfg.get("hostel_name", "Govt Boys Hostel (GBH)"),
+        "institution_name": cfg.get("institution_name", ""),
+        "contact_email": cfg.get("contact_email", ""),
+        "contact_phone": cfg.get("contact_phone", ""),
+        "min_reduction_days": cfg.get("min_reduction_days", 4),
+        "report_window_days_before_end": cfg.get("report_window_days_before_end", 3),
+        "expense_categories": cfg.get("expense_categories", [])
+    }
+    return success_response(safe_cfg)
+
+@admin_bp.route("/settings", methods=["PUT"])
+@jwt_required
+@roles_required("admin")
+def update_settings():
+    """Update configurable system settings."""
+    data = request.get_json() or {}
+    updates = {}
+    if "hostel_name" in data and data["hostel_name"]:
+        updates["hostel_name"] = data["hostel_name"].strip()
+    if "institution_name" in data:
+        updates["institution_name"] = data["institution_name"].strip()
+    if "contact_email" in data:
+        updates["contact_email"] = data["contact_email"].strip()
+    if "contact_phone" in data:
+        updates["contact_phone"] = data["contact_phone"].strip()
+    if "min_reduction_days" in data:
+        updates["min_reduction_days"] = int(data["min_reduction_days"])
+    if "report_window_days_before_end" in data:
+        updates["report_window_days_before_end"] = int(data["report_window_days_before_end"])
+    if "expense_categories" in data and isinstance(data["expense_categories"], list):
+        updates["expense_categories"] = [c.strip() for c in data["expense_categories"] if c.strip()]
+
+    updates["updated_at"] = datetime.now(timezone.utc)
+    mongo.db.settings.update_one({"key": "system_config"}, {"$set": updates}, upsert=True)
+
+    log_audit_event(
+        actor=g.current_user["email"],
+        actor_role="admin",
+        action="SYSTEM_SETTINGS_UPDATED",
+        target_type="settings",
+        target_id="system_config",
+        new_values=updates,
+        ip_address=request.remote_addr or ""
+    )
+
+    return success_response(None, "System settings updated successfully.")
+
+@admin_bp.route("/users/<user_id>", methods=["DELETE"])
+@jwt_required
+@roles_required("admin")
+def delete_user(user_id):
+    """
+    Admin permanently deletes a user account.
+    Prevents self-deletion.
+    Cascades to student profile if user is a student.
+    Fully audited.
+    """
+    try:
+        user = mongo.db.users.find_one({"_id": ObjectId(user_id)})
+    except Exception:
+        user = mongo.db.users.find_one({"email": user_id})
+
+    if not user:
+        return error_response("User account not found.", 404)
+
+    # Protect self-deletion
+    if str(user["_id"]) == str(g.current_user["id"]) or user.get("email") == g.current_user["email"]:
+        return error_response("You cannot delete your own administrator account.", 400)
+
+    email = user.get("email", "").lower()
+    data = request.get_json(silent=True) or {}
+    reason = data.get("reason", "Account deleted by Administrator")
+
+    # If student role, remove associated student record too
+    if user.get("role") == "student":
+        student = mongo.db.students.find_one({"email": email})
+        if student:
+            mongo.db.students.delete_one({"_id": student["_id"]})
+            mongo.db.reductions.delete_many({"student_id": student.get("student_id"), "status": "pending"})
+            mongo.db.otp_verifications.delete_many({"student_id": student.get("student_id")})
+
+    # Delete user record
+    mongo.db.users.delete_one({"_id": user["_id"]})
+
+    # Log audit
+    log_audit_event(
+        actor=g.current_user["email"],
+        actor_role="admin",
+        action="USER_DELETED_BY_ADMIN",
+        target_type="user",
+        target_id=str(user["_id"]),
+        previous_values={
+            "email": email,
+            "role": user.get("role"),
+            "assigned_room": user.get("assigned_room")
+        },
+        remarks=reason,
+        ip_address=request.remote_addr or ""
+    )
+
+    return success_response(None, f"User account '{email}' permanently deleted.")
+

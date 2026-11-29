@@ -1,0 +1,161 @@
+import React, { useEffect, useState } from 'react';
+import { Shield, KeyRound, CheckCircle2, AlertCircle } from 'lucide-react';
+import api from '../../api/client';
+
+export default function AdminMessAccounts() {
+  const [accounts, setAccounts] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [resetRoom, setResetRoom] = useState(null);
+  const [newPassword, setNewPassword] = useState('');
+  const [remarks, setRemarks] = useState('');
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+
+  const fetchAccounts = async () => {
+    try {
+      const res = await api.get('/rooms/mess-accounts');
+      if (res.data.success) {
+        setAccounts(res.data.data);
+      }
+    } catch (e) {
+      // ignore
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchAccounts();
+  }, []);
+
+  const handleAdminReset = async (e) => {
+    e.preventDefault();
+    setError('');
+    setSuccess('');
+    try {
+      const res = await api.post(`/rooms/mess-accounts/${resetRoom.assigned_room}/reset`, {
+        new_password: newPassword,
+        remarks: remarks || 'Warden administrative password override'
+      });
+      if (res.data.success) {
+        setSuccess(`Password for Room ${resetRoom.assigned_room} reset successfully.`);
+        setTimeout(() => setResetRoom(null), 1500);
+      }
+    } catch (err) {
+      setError(err.response?.data?.error || 'Failed to reset mess password.');
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-xl font-bold text-slate-900 dark:text-white">Mess Representative Accounts</h1>
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          Governance and authorized administrative reset of mess room access credentials
+        </p>
+      </div>
+
+      <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-400 uppercase tracking-wider font-semibold bg-slate-50/50 dark:bg-slate-800/30">
+                <th className="py-3 px-4">Assigned Mess Room</th>
+                <th className="py-3 px-4">Representative Name</th>
+                <th className="py-3 px-4">Account Email</th>
+                <th className="py-3 px-4">Status</th>
+                <th className="py-3 px-4 text-right">Administrative Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
+              {accounts.map((acc) => (
+                <tr key={acc.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                  <td className="py-3 px-4 font-bold text-slate-900 dark:text-white">
+                    Room {acc.assigned_room}
+                  </td>
+                  <td className="py-3 px-4 font-semibold text-slate-800 dark:text-slate-200">
+                    {acc.name || 'Representative'}
+                  </td>
+                  <td className="py-3 px-4 text-slate-500">{acc.email}</td>
+                  <td className="py-3 px-4">
+                    <span className="inline-block px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      Active
+                    </span>
+                  </td>
+                  <td className="py-3 px-4 text-right">
+                    <button
+                      onClick={() => {
+                        setResetRoom(acc);
+                        setNewPassword('');
+                        setRemarks('');
+                        setError('');
+                        setSuccess('');
+                      }}
+                      className="px-3 py-1 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 font-semibold rounded-lg"
+                    >
+                      Admin Reset Password
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Admin Reset Modal */}
+      {resetRoom && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 max-w-md w-full border border-slate-200 dark:border-slate-800 shadow-xl space-y-4">
+            <h3 className="text-base font-bold text-slate-900 dark:text-white">
+              Admin Password Reset: Room {resetRoom.assigned_room}
+            </h3>
+
+            {error && <div className="p-3 bg-rose-50 text-rose-600 text-xs rounded-xl">{error}</div>}
+            {success && <div className="p-3 bg-emerald-50 text-emerald-600 text-xs rounded-xl">{success}</div>}
+
+            <form onSubmit={handleAdminReset} className="space-y-3 text-xs">
+              <div>
+                <label className="block text-slate-500 font-semibold mb-1">New Password</label>
+                <input
+                  type="password"
+                  required
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Minimum 8 characters"
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-xl"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-500 font-semibold mb-1">Mandatory Administrative Remarks</label>
+                <input
+                  type="text"
+                  required
+                  value={remarks}
+                  onChange={(e) => setRemarks(e.target.value)}
+                  placeholder="e.g. Authorized password renewal by Warden"
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-xl"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setResetRoom(null)}
+                  className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-xl"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-amber-600 text-white font-semibold rounded-xl"
+                >
+                  Execute Reset & Audit
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

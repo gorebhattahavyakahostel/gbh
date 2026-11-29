@@ -1,0 +1,404 @@
+import secrets
+import calendar
+from datetime import datetime, timezone, timedelta
+from flask import Blueprint, request, g
+from app.extensions import mongo
+from app.config import Config
+from app.common.response import success_response, error_response
+from app.common.auth_middleware import jwt_required, roles_required, require_active_mess_room
+from app.common.validators import is_valid_email, is_valid_mobile
+from app.common.decimal_util import to_decimal128
+from app.common.timezone import get_current_billing_period, get_now_local
+from app.common.security import generate_otp, hash_otp, verify_otp_hash
+from app.audit.service import log_audit_event
+from app.notifications.service import send_email, get_base_email_template, create_in_app_notification
+
+students_bp = Blueprint("students", __name__)
+
+@students_bp.route("/me/dashboard", methods=["GET"])
+@jwt_required
+def get_student_dashboard():
+    """
+    Student Dashboard summary according to Section 9:
+    - Personal info
+    - Total calendar days in current month
+    - Approved reduction days
+    - Pending reduction requests count
+    - Rejected reduction requests count
+    - Date-based remaining billable days (date summary only, no financial bill)
+    - Recent reduction requests
+    - Notifications
+    """
+    user = g.current_user
+    if user["role"] != "student":
+        return error_response("Forbidden: Student role required.", 403)
+
+    student_id = user.get("student_id")
+    student = mongo.db.students.find_one({"student_id": student_id})
+    if not student:
+        return error_response("Student record not found.", 404)
+
+    now_local = get_now_local()
+    current_period = get_current_billing_period()
+    year = now_local.year
+    month = now_local.month
+    _, total_calendar_days = calendar.monthrange(year, month)
+
+    reductions = list(mongo.db.reductions.find({
+        "student_id": student_id,
+        "billing_period": current_period
+    }))
+
+    approved_days = 0
+    pending_count = 0
+    rejected_count = 0
+    for r in reductions:
+        status = r.get("status")
+        if status == "approved":
+            approved_days += r.get("total_days", 0)
+        elif status == "pending":
+            pending_count += 1
+        elif status == "rejected":
+            rejected_count += 1
+
+    remaining_billable_days = max(0, total_calendar_days - approved_days)
+
+    recent_reductions = list(mongo.db.reductions.find({
+        "student_id": student_id
+    }).sort("submitted_at", -1).limit(5))
+
+    recent_notifications = list(mongo.db.notifications.find({
+        "recipient_email": user["email"]
+    }).sort("created_at", -1).limit(5))
+
+    return success_response({
+        "profile": student,
+        "metrics": {
+            "billing_period": current_period,
+            "total_calendar_days": total_calendar_days,
+            "approved_reduction_days": approved_days,
+            "pending_reduction_requests": pending_count,
+            "rejected_reduction_requests": rejected_count,
+            "remaining_billable_days": remaining_billable_days
+        },
+        "recent_reductions": recent_reductions,
+        "recent_notifications": recent_notifications
+    })
+
+@students_bp.route("", methods=["GET"])
+@jwt_required
+def list_students():
+    """List students with search, room filter, and pagination."""
+    user = g.current_user
+    # Students cannot list other students
+    if user["role"] == "student":
+        return error_response("Forbidden: Students cannot access student directory.", 403)
+
+    query = {}
+    search = request.args.get("search", "").strip()
+    room = request.args.get("room")
+    status = request.args.get("status")
+
+    if search:
+        query["$or"] = [
+            {"student_id": {"$regex": search, "$options": "i"}},
+            {"name": {"$regex": search, "$options": "i"}},
+            {"email": {"$regex": search, "$options": "i"}}
+        ]
+    if room:
+        try:
+            query["hostel_room_number"] = int(room)
+        except ValueError:
+            pass
+    if status:
+        query["account_status"] = status
+
+    students = list(mongo.db.students.find(query).sort("student_id", 1))
+    return success_response(students)
+
+@students_bp.route("/<student_id>", methods=["GET"])
+@jwt_required
+def get_student_profile(student_id):
+    """Get single student profile. Enforces strict ownership for student role."""
+    user = g.current_user
+    if user["role"] == "student" and user.get("student_id") != student_id:
+        return error_response("Forbidden: You can only view your own profile.", 403)
+
+    student = mongo.db.students.find_one({"student_id": student_id})
+    if not student:
+        return error_response("Student not found.", 404)
+
+    return success_response(student)
+
+@students_bp.route("", methods=["POST"])
+@jwt_required
+@require_active_mess_room(allow_admin_override=True)
+def create_student():
+    """Create new student account with automatic Student ID generation and dispatch activation email."""
+    data = request.get_json() or {}
+    student_id = data.get("student_id", "").strip()
+    name = data.get("name", "").strip()
+    email = data.get("email", "").strip().lower()
+    mobile = data.get("mobile", "").strip()
+    hostel_room_number = data.get("hostel_room_number")
+    joining_date = data.get("joining_date", "").strip() or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    monthly_rent = data.get("monthly_rent") or "3500.00"
+
+    if not all([name, email, mobile, hostel_room_number]):
+        return error_response("Full name, email, mobile, and hostel room number are required.", 400)
+
+    if not is_valid_email(email):
+        return error_response("Invalid email format.", 400)
+    if not is_valid_mobile(mobile):
+        return error_response("Invalid 10-digit mobile number.", 400)
+
+    try:
+        room_no = int(hostel_room_number)
+    except ValueError:
+        return error_response("Invalid room number.", 400)
+
+    if mongo.db.students.find_one({"email": email}):
+        return error_response(f"Email '{email}' is already registered.", 400)
+
+    # Automatic Student ID generation if not explicitly provided
+    if not student_id or student_id.upper() in ["AUTO", "GENERATE", ""]:
+        year = datetime.now(timezone.utc).year
+        prefix = f"GBH-{year}-"
+        # Find highest existing numerical sequence for this prefix
+        existing = list(mongo.db.students.find(
+            {"student_id": {"$regex": f"^{prefix}\\d+"}},
+            {"student_id": 1}
+        ))
+        max_seq = 0
+        for s in existing:
+            sid = s.get("student_id", "")
+            if sid.startswith(prefix):
+                try:
+                    num = int(sid[len(prefix):])
+                    if num > max_seq:
+                        max_seq = num
+                except ValueError:
+                    pass
+        candidate_seq = max_seq + 1
+        student_id = f"{prefix}{candidate_seq:03d}"
+        # Ensure collision safety
+        while mongo.db.students.find_one({"student_id": student_id}):
+            candidate_seq += 1
+            student_id = f"{prefix}{candidate_seq:03d}"
+    else:
+        # Check duplicate if custom ID was provided
+        if mongo.db.students.find_one({"student_id": student_id}):
+            return error_response(f"Student ID '{student_id}' already exists.", 400)
+
+    now_utc = datetime.now(timezone.utc)
+    token = secrets.token_urlsafe(32)
+    token_expires = now_utc + timedelta(days=3)
+
+    new_student = {
+        "student_id": student_id,
+        "name": name,
+        "email": email,
+        "mobile": mobile,
+        "hostel_room_number": room_no,
+        "joining_date": joining_date,
+        "monthly_rent": to_decimal128(monthly_rent),
+        "account_status": "pending_activation",
+        "activation_token": token,
+        "activation_token_expires": token_expires,
+        "created_by": g.current_user["email"],
+        "created_at": now_utc,
+        "updated_at": now_utc
+    }
+    mongo.db.students.insert_one(new_student)
+
+    # Log audit
+    log_audit_event(
+        actor=g.current_user["email"],
+        actor_role=g.current_user["role"],
+        action="STUDENT_CREATED",
+        target_type="student",
+        target_id=student_id,
+        new_values={"name": name, "email": email, "room": room_no, "auto_generated_id": True},
+        ip_address=request.remote_addr or ""
+    )
+
+    # Send activation email
+    frontend_base = request.headers.get("Origin") or Config.FRONTEND_URL
+    activation_url = f"{frontend_base}/activate?token={token}"
+    html = f"""
+    <p>Welcome {name},</p>
+    <p>Your GBH Hostel student profile has been created.</p>
+    <p>Please click the button below to verify your email and set your account password:</p>
+    <div style="text-align: center; margin: 25px 0;">
+      <a href="{activation_url}" style="background-color: #2563eb; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block;">
+        Activate GBH Account
+      </a>
+    </div>
+    <p style="font-size:12px; color:#64748b;">Or paste this link into your browser:<br/>{activation_url}</p>
+    """
+    send_email(email, "Activate Your GBH Student Account", get_base_email_template("Account Activation", html))
+
+    return success_response({"student_id": student_id, "activation_token": token}, "Student account created and activation email dispatched.", 201)
+
+# -------------------------------------------------------------
+# SENSITIVE PROFILE EDIT WITH OTP FOR MESS REPRESENTATIVE
+# -------------------------------------------------------------
+
+@students_bp.route("/<student_id>/request-edit-otp", methods=["POST"])
+@jwt_required
+@require_active_mess_room(allow_admin_override=False)
+def request_edit_otp(student_id):
+    """Active mess rep initiates OTP to student for sensitive profile modifications."""
+    student = mongo.db.students.find_one({"student_id": student_id})
+    if not student:
+        return error_response("Student not found.", 404)
+
+    session_id = secrets.token_hex(16)
+    otp = generate_otp(6)
+    hashed = hash_otp(otp, session_id)
+    now_utc = datetime.now(timezone.utc)
+
+    mongo.db.otp_verifications.insert_one({
+        "session_id": session_id,
+        "purpose": "student_sensitive_edit",
+        "student_id": student_id,
+        "hashed_otp": hashed,
+        "attempts": 0,
+        "max_attempts": Config.OTP_MAX_ATTEMPTS,
+        "expires_at": now_utc + timedelta(minutes=Config.OTP_EXPIRY_MINUTES),
+        "is_verified": False,
+        "created_at": now_utc
+    })
+
+    # Email OTP to student
+    body = f"""
+    <p>Hello {student['name']},</p>
+    <p>The Mess Representative is requesting an authorized update to your profile details.</p>
+    <p>Provide this verification OTP only if you approve this modification:</p>
+    <div class="otp-box">{otp}</div>
+    <p>Valid for <strong>{Config.OTP_EXPIRY_MINUTES} minutes</strong>.</p>
+    """
+    send_email(student["email"], "Profile Update Authorization OTP", get_base_email_template("Profile Update Authorization", body))
+
+    return success_response({"session_id": session_id}, "OTP sent to student's registered email.")
+
+@students_bp.route("/<student_id>", methods=["PUT"])
+@jwt_required
+def update_student(student_id):
+    """
+    Update student profile.
+    - Admin can update directly (with audit log).
+    - Mess Representative requires verified student OTP session.
+    """
+    user = g.current_user
+    student = mongo.db.students.find_one({"student_id": student_id})
+    if not student:
+        return error_response("Student not found.", 404)
+
+    data = request.get_json() or {}
+    now_utc = datetime.now(timezone.utc)
+
+    if user["role"] == "mess_representative":
+        # Check active room
+        active_room = mongo.db.rooms.find_one({"is_current_active": True})
+        if not active_room or int(active_room.get("room_number")) != int(user.get("assigned_room", -1)):
+            return error_response("Unauthorized: Room is not currently active.", 403)
+
+        # Requires OTP verification
+        session_id = data.get("session_id", "").strip()
+        otp = data.get("otp", "").strip()
+        if not session_id or not otp:
+            return error_response("OTP and Session ID are required for mess representative profile updates.", 400)
+
+        verification = mongo.db.otp_verifications.find_one({
+            "session_id": session_id,
+            "student_id": student_id,
+            "purpose": "student_sensitive_edit",
+            "is_verified": False,
+            "expires_at": {"$gt": now_utc}
+        })
+        if not verification or not verify_otp_hash(otp, session_id, verification["hashed_otp"]):
+            return error_response("Invalid or expired student authorization OTP.", 400)
+
+        # Mark OTP used
+        mongo.db.otp_verifications.update_one({"_id": verification["_id"]}, {"$set": {"is_verified": True}})
+
+    elif user["role"] != "admin":
+        return error_response("Forbidden: You cannot modify student profiles.", 403)
+
+    # Apply updates
+    updates = {}
+    if "name" in data and data["name"]:
+        updates["name"] = data["name"].strip()
+    if "mobile" in data and is_valid_mobile(data["mobile"]):
+        updates["mobile"] = data["mobile"].strip()
+    if "hostel_room_number" in data:
+        updates["hostel_room_number"] = int(data["hostel_room_number"])
+    if "monthly_rent" in data:
+        updates["monthly_rent"] = to_decimal128(data["monthly_rent"])
+    if "account_status" in data and data["account_status"] in ["active", "inactive"]:
+        updates["account_status"] = data["account_status"]
+
+    updates["updated_at"] = now_utc
+
+    mongo.db.students.update_one({"student_id": student_id}, {"$set": updates})
+
+    # Log audit
+    log_audit_event(
+        actor=user["email"],
+        actor_role=user["role"],
+        action="STUDENT_PROFILE_UPDATED",
+        target_type="student",
+        target_id=student_id,
+        previous_values={"name": student.get("name"), "mobile": student.get("mobile")},
+        new_values=updates,
+        remarks=data.get("remarks", ""),
+        ip_address=request.remote_addr or ""
+    )
+
+    return success_response(None, "Student profile updated successfully.")
+
+@students_bp.route("/<student_id>", methods=["DELETE"])
+@jwt_required
+@roles_required("admin")
+def delete_student(student_id):
+    """
+    Admin permanently deletes a student record and associated user login account.
+    Fully audited in the security logs.
+    """
+    student = mongo.db.students.find_one({"student_id": student_id})
+    if not student:
+        return error_response("Student not found.", 404)
+
+    email = student.get("email", "").lower()
+    data = request.get_json(silent=True) or {}
+    reason = data.get("reason", "Administrative deletion by Warden")
+
+    # 1. Delete student profile
+    mongo.db.students.delete_one({"student_id": student_id})
+
+    # 2. Delete associated login account
+    if email:
+        mongo.db.users.delete_one({"email": email})
+
+    # 3. Clean up OTPs and pending reductions
+    mongo.db.otp_verifications.delete_many({"student_id": student_id})
+    mongo.db.reductions.delete_many({"student_id": student_id, "status": "pending"})
+
+    # 4. Record audit event
+    log_audit_event(
+        actor=g.current_user["email"],
+        actor_role="admin",
+        action="STUDENT_AND_USER_DELETED",
+        target_type="student",
+        target_id=student_id,
+        previous_values={
+            "name": student.get("name"),
+            "email": email,
+            "room": student.get("hostel_room_number")
+        },
+        remarks=reason,
+        ip_address=request.remote_addr or ""
+    )
+
+    return success_response(None, f"Student {student.get('name')} ({student_id}) and user account permanently deleted.")

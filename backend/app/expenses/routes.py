@@ -1,0 +1,412 @@
+import os
+import uuid
+from decimal import Decimal
+from datetime import datetime, timezone
+from flask import Blueprint, request, g, send_file
+from werkzeug.utils import secure_filename
+from app.extensions import mongo
+from app.config import Config
+from app.common.response import success_response, error_response
+from app.common.auth_middleware import jwt_required, require_active_mess_room, get_current_active_room_info
+from app.common.timezone import parse_date, is_date_in_period, get_current_billing_period
+from app.common.validators import validate_file_signature
+from app.common.decimal_util import to_decimal128, to_decimal, format_inr
+from app.audit.service import log_audit_event
+
+expenses_bp = Blueprint("expenses", __name__)
+
+def get_allowed_categories():
+    """Retrieve configured expense categories from DB or fallback."""
+    cfg = mongo.db.settings.find_one({"key": "system_config"})
+    if cfg and cfg.get("expense_categories"):
+        return cfg["expense_categories"]
+    from app.seed import DEFAULT_EXPENSE_CATEGORIES
+    return DEFAULT_EXPENSE_CATEGORIES
+
+@expenses_bp.route("/categories", methods=["GET"])
+@jwt_required
+def list_categories():
+    """Return available expense categories."""
+    return success_response(get_allowed_categories())
+
+@expenses_bp.route("", methods=["POST"])
+@jwt_required
+@require_active_mess_room(allow_admin_override=True)
+def add_expense():
+    """
+    Record monthly mess expense with optional verified bill attachment.
+    Enforces that expense date must belong to active billing month.
+    """
+    user = g.current_user
+    active_room = get_current_active_room_info()
+    current_period = get_current_billing_period()
+
+    room_number = user.get("assigned_room")
+    if user["role"] == "admin":
+        room_number = request.form.get("room_number") or (active_room.get("room_number") if active_room else None)
+        if not room_number:
+            return error_response("Room number required.", 400)
+        room_number = int(room_number)
+
+    expense_date_str = request.form.get("expense_date", "").strip()
+    category = request.form.get("category", "").strip()
+    description = request.form.get("description", "").strip()
+    amount_str = request.form.get("amount", "").strip()
+
+    if not all([expense_date_str, category, description, amount_str]):
+        return error_response("Expense date, category, description, and amount are required.", 400)
+
+    try:
+        exp_date = parse_date(expense_date_str)
+    except ValueError:
+        return error_response("Invalid expense date format. Expected YYYY-MM-DD.", 400)
+
+    # Server-side validation: Must belong to active billing period
+    if user["role"] == "admin":
+        expense_period = request.form.get("billing_period") or exp_date.strftime("%Y-%m")
+    else:
+        expense_period = current_period
+        if not is_date_in_period(exp_date, current_period):
+            return error_response(
+                f"Expense date must belong to the active billing month ({current_period}). "
+                "Past or future month expense recording is rejected.",
+                400
+            )
+
+    categories = get_allowed_categories()
+    if category not in categories:
+        return error_response(f"Invalid category '{category}'. Must be one of configured categories.", 400)
+
+    try:
+        dec_amount = to_decimal(amount_str)
+        if dec_amount <= Decimal("0.00"):
+            return error_response("Expense amount must be greater than zero.", 400)
+    except Exception:
+        return error_response("Invalid amount value.", 400)
+
+    # Process attachment if present
+    attachment_info = None
+    if "bill_file" in request.files:
+        file = request.files["bill_file"]
+        if file and file.filename:
+            orig_filename = secure_filename(file.filename)
+            ext = orig_filename.rsplit(".", 1)[-1].lower() if "." in orig_filename else ""
+            if ext not in Config.ALLOWED_EXTENSIONS:
+                return error_response("Invalid file type. Only PDF, JPG, JPEG, and PNG are accepted.", 400)
+
+            # Security: Verify magic bytes header
+            if not validate_file_signature(file.stream, ext):
+                return error_response("File verification failed: Content does not match file extension.", 400)
+
+            # File size limit check
+            file.seek(0, os.SEEK_END)
+            size = file.tell()
+            file.seek(0)
+            if size > Config.MAX_CONTENT_LENGTH:
+                return error_response(f"Attachment exceeds maximum allowed size of {Config.MAX_CONTENT_LENGTH // (1024*1024)}MB.", 400)
+
+            # Store in private upload directory
+            os.makedirs(Config.UPLOAD_DIR, exist_ok=True)
+            stored_name = f"{uuid.uuid4().hex}.{ext}"
+            storage_path = os.path.join(Config.UPLOAD_DIR, stored_name)
+            file.save(storage_path)
+
+            attachment_info = {
+                "original_filename": orig_filename,
+                "stored_filename": stored_name,
+                "file_size": size,
+                "ext": ext,
+                "uploaded_at": datetime.now(timezone.utc)
+            }
+
+    now_utc = datetime.now(timezone.utc)
+    expense_doc = {
+        "room_number": room_number,
+        "billing_period": expense_period,
+        "expense_date": expense_date_str,
+        "category": category,
+        "description": description,
+        "amount": to_decimal128(dec_amount),
+        "attachment": attachment_info,
+        "created_by": user["email"],
+        "history": [],
+        "created_at": now_utc,
+        "updated_at": now_utc
+    }
+    result = mongo.db.monthly_expenses.insert_one(expense_doc)
+
+    log_audit_event(
+        actor=user["email"],
+        actor_role=user["role"],
+        action="EXPENSE_CREATED",
+        target_type="monthly_expense",
+        target_id=str(result.inserted_id),
+        new_values={
+            "room_number": room_number,
+            "period": expense_period,
+            "date": expense_date_str,
+            "category": category,
+            "amount": float(dec_amount),
+            "has_attachment": attachment_info is not None
+        },
+        ip_address=request.remote_addr or ""
+    )
+
+    return success_response({
+        "expense_id": str(result.inserted_id),
+        "formatted_amount": format_inr(dec_amount)
+    }, "Expense recorded successfully.", 201)
+
+@expenses_bp.route("", methods=["GET"])
+@jwt_required
+@require_active_mess_room(allow_admin_override=True)
+def list_expenses():
+    """
+    List expenses for current active room and billing period with calculated exact totals.
+    Filter by category, search text, date, and room.
+    Admin can view 'all' periods or specific period across all rooms.
+    Mess representative sees only their own active room and billing period.
+    """
+    period = request.args.get("period", get_current_billing_period())
+    category = request.args.get("category")
+    search = request.args.get("search", "").strip()
+    date_filter = request.args.get("date")
+    room_filter = request.args.get("room_number")
+
+    query = {}
+    user = g.current_user
+    if user["role"] == "mess_representative":
+        query["room_number"] = int(user["assigned_room"])
+        query["billing_period"] = get_current_billing_period()
+    else:
+        # Admin
+        if period and period != "all":
+            query["billing_period"] = period
+        if room_filter and room_filter != "all":
+            try:
+                query["room_number"] = int(room_filter)
+            except ValueError:
+                pass
+
+    if category and category != "all":
+        query["category"] = category
+    if date_filter:
+        query["expense_date"] = date_filter
+    if search:
+        query["description"] = {"$regex": search, "$options": "i"}
+
+    expenses = list(mongo.db.monthly_expenses.find(query).sort("expense_date", -1))
+
+    # Exact decimal aggregations
+    total_amount = Decimal("0.00")
+    uploaded_bills_count = 0
+    category_totals = {}
+    monthly_totals = {}
+    room_totals = {}
+
+    for exp in expenses:
+        amt = to_decimal(exp.get("amount"))
+        total_amount += amt
+        cat = exp.get("category", "Other")
+        category_totals[cat] = category_totals.get(cat, Decimal("0.00")) + amt
+
+        p = exp.get("billing_period", "Unknown")
+        monthly_totals[p] = monthly_totals.get(p, Decimal("0.00")) + amt
+
+        r = f"Room {exp.get('room_number', 'Unknown')}"
+        room_totals[r] = room_totals.get(r, Decimal("0.00")) + amt
+
+        if exp.get("attachment"):
+            uploaded_bills_count += 1
+
+    serialized_cat_totals = {k: float(v) for k, v in category_totals.items()}
+    serialized_monthly_totals = {k: float(v) for k, v in monthly_totals.items()}
+    serialized_room_totals = {k: float(v) for k, v in room_totals.items()}
+
+    # Distinct values for Admin filters
+    distinct_periods = sorted(list(mongo.db.monthly_expenses.distinct("billing_period")), reverse=True)
+    distinct_rooms = sorted(list(mongo.db.monthly_expenses.distinct("room_number")))
+
+    return success_response({
+        "expenses": expenses,
+        "summary": {
+            "billing_period": period,
+            "total_entries": len(expenses),
+            "uploaded_bills_count": uploaded_bills_count,
+            "total_amount": float(total_amount),
+            "formatted_total_amount": format_inr(total_amount),
+            "category_totals": serialized_cat_totals,
+            "monthly_totals": serialized_monthly_totals,
+            "room_totals": serialized_room_totals,
+            "available_periods": distinct_periods,
+            "available_rooms": distinct_rooms
+        }
+    })
+
+@expenses_bp.route("/<expense_id>", methods=["PUT"])
+@jwt_required
+@require_active_mess_room(allow_admin_override=True)
+def edit_expense(expense_id):
+    """
+    Edit an existing expense.
+    Records previous and new values, user, timestamp, and mandatory reason.
+    """
+    from bson import ObjectId
+    try:
+        obj_id = ObjectId(expense_id)
+    except Exception:
+        return error_response("Invalid expense ID format.", 400)
+
+    user = g.current_user
+    expense = mongo.db.monthly_expenses.find_one({"_id": obj_id})
+    if not expense:
+        return error_response("Expense record not found.", 404)
+
+    # Mess rep cannot edit expenses from another room
+    if user["role"] == "mess_representative" and int(expense["room_number"]) != int(user["assigned_room"]):
+        return error_response("Unauthorized to modify expenses of another room.", 403)
+
+    data = request.get_json() or {}
+    reason = data.get("reason", "").strip()
+    if not reason:
+        return error_response("Mandatory correction reason required for audit tracking.", 400)
+
+    old_values = {
+        "description": expense.get("description"),
+        "category": expense.get("category"),
+        "amount": float(to_decimal(expense.get("amount"))),
+        "expense_date": expense.get("expense_date")
+    }
+
+    updates = {}
+    new_values = {}
+    if "description" in data and data["description"]:
+        updates["description"] = data["description"].strip()
+        new_values["description"] = updates["description"]
+    if "category" in data and data["category"] in get_allowed_categories():
+        updates["category"] = data["category"]
+        new_values["category"] = updates["category"]
+    if "amount" in data:
+        dec = to_decimal(data["amount"])
+        if dec <= Decimal("0.00"):
+            return error_response("Amount must be greater than zero.", 400)
+        updates["amount"] = to_decimal128(dec)
+        new_values["amount"] = float(dec)
+
+    now_utc = datetime.now(timezone.utc)
+    updates["updated_at"] = now_utc
+
+    history_entry = {
+        "action": "EDITED",
+        "modified_by": user["email"],
+        "role": user["role"],
+        "reason": reason,
+        "old_values": old_values,
+        "new_values": new_values,
+        "timestamp": now_utc
+    }
+
+    mongo.db.monthly_expenses.update_one(
+        {"_id": obj_id},
+        {
+            "$set": updates,
+            "$push": {"history": history_entry}
+        }
+    )
+
+    log_audit_event(
+        actor=user["email"],
+        actor_role=user["role"],
+        action="EXPENSE_MODIFIED",
+        target_type="monthly_expense",
+        target_id=expense_id,
+        previous_values=old_values,
+        new_values=new_values,
+        remarks=reason,
+        ip_address=request.remote_addr or ""
+    )
+
+    return success_response(None, "Expense updated and correction logged successfully.")
+
+@expenses_bp.route("/<expense_id>", methods=["DELETE"])
+@jwt_required
+@require_active_mess_room(allow_admin_override=True)
+def delete_expense(expense_id):
+    """Delete an expense record with mandatory reason and audit entry."""
+    from bson import ObjectId
+    try:
+        obj_id = ObjectId(expense_id)
+    except Exception:
+        return error_response("Invalid expense ID format.", 400)
+
+    user = g.current_user
+    expense = mongo.db.monthly_expenses.find_one({"_id": obj_id})
+    if not expense:
+        return error_response("Expense record not found.", 404)
+
+    if user["role"] == "mess_representative" and int(expense["room_number"]) != int(user["assigned_room"]):
+        return error_response("Unauthorized to delete expenses of another room.", 403)
+
+    data = request.get_json() or {}
+    reason = data.get("reason", "").strip()
+    if not reason:
+        return error_response("Mandatory deletion reason required for audit tracking.", 400)
+
+    # Remove stored attachment if exists
+    if expense.get("attachment") and expense["attachment"].get("stored_filename"):
+        stored_path = os.path.join(Config.UPLOAD_DIR, expense["attachment"]["stored_filename"])
+        if os.path.exists(stored_path):
+            try:
+                os.remove(stored_path)
+            except Exception as e:
+                print(f"[ATTACHMENT REMOVE ERROR] {e}")
+
+    mongo.db.monthly_expenses.delete_one({"_id": obj_id})
+
+    log_audit_event(
+        actor=user["email"],
+        actor_role=user["role"],
+        action="EXPENSE_DELETED",
+        target_type="monthly_expense",
+        target_id=expense_id,
+        previous_values={
+            "description": expense.get("description"),
+            "category": expense.get("category"),
+            "amount": float(to_decimal(expense.get("amount")))
+        },
+        remarks=reason,
+        ip_address=request.remote_addr or ""
+    )
+
+    return success_response(None, "Expense deleted and action audited successfully.")
+
+@expenses_bp.route("/<expense_id>/attachment", methods=["GET"])
+@jwt_required
+@require_active_mess_room(allow_admin_override=True)
+def download_attachment(expense_id):
+    """
+    Secure authorized attachment download.
+    Strictly verifies user permission; prevents direct public access and path traversal.
+    """
+    from bson import ObjectId
+    try:
+        obj_id = ObjectId(expense_id)
+    except Exception:
+        return error_response("Invalid expense ID format.", 400)
+
+    expense = mongo.db.monthly_expenses.find_one({"_id": obj_id})
+    if not expense or not expense.get("attachment"):
+        return error_response("Attachment not found.", 404)
+
+    stored_name = expense["attachment"].get("stored_filename")
+    # Path traversal protection
+    clean_name = secure_filename(stored_name)
+    file_path = os.path.abspath(os.path.join(Config.UPLOAD_DIR, clean_name))
+
+    if not file_path.startswith(os.path.abspath(Config.UPLOAD_DIR)):
+        return error_response("Access denied: Invalid file path.", 403)
+    if not os.path.exists(file_path):
+        return error_response("Attachment file not found on disk.", 404)
+
+    orig_name = expense["attachment"].get("original_filename", "bill_attachment")
+    return send_file(file_path, download_name=orig_name, as_attachment=False)

@@ -1,0 +1,433 @@
+import React, { useEffect, useState } from 'react';
+import { Receipt, Plus, Download, Edit, Trash2, AlertCircle, CheckCircle2, FileText } from 'lucide-react';
+import api from '../../api/client';
+
+export default function MonthlyExpenses() {
+  const [expenses, setExpenses] = useState([]);
+  const [summary, setSummary] = useState(null);
+  const [categories, setCategories] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  // Add Expense Form Modal
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [expenseDate, setExpenseDate] = useState('2026-11-10');
+  const [category, setCategory] = useState('');
+  const [description, setDescription] = useState('');
+  const [amount, setAmount] = useState('');
+  const [billFile, setBillFile] = useState(null);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+
+  // Edit Modal
+  const [editExpense, setEditExpense] = useState(null);
+  const [editDesc, setEditDesc] = useState('');
+  const [editAmount, setEditAmount] = useState('');
+  const [editReason, setEditReason] = useState('');
+
+  const fetchExpenses = async () => {
+    try {
+      const res = await api.get('/expenses');
+      if (res.data.success) {
+        setExpenses(res.data.data.expenses);
+        setSummary(res.data.data.summary);
+      }
+      const catRes = await api.get('/expenses/categories');
+      if (catRes.data.success) {
+        setCategories(catRes.data.data);
+        if (catRes.data.data.length > 0 && !category) {
+          setCategory(catRes.data.data[0]);
+        }
+      }
+    } catch (e) {
+      // ignore
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchExpenses();
+  }, []);
+
+  const handleAddExpense = async (e) => {
+    e.preventDefault();
+    setError('');
+    setSuccess('');
+
+    const formData = new FormData();
+    formData.append('expense_date', expenseDate);
+    formData.append('category', category);
+    formData.append('description', description);
+    formData.append('amount', amount);
+    if (billFile) {
+      formData.append('bill_file', billFile);
+    }
+
+    try {
+      const res = await api.post('/expenses', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' }
+      });
+      if (res.data.success) {
+        setSuccess('Expense recorded successfully.');
+        setDescription('');
+        setAmount('');
+        setBillFile(null);
+        fetchExpenses();
+        setTimeout(() => setShowAddModal(false), 1500);
+      }
+    } catch (err) {
+      setError(err.response?.data?.error || 'Failed to record expense.');
+    }
+  };
+
+  const handleEditExpense = async (e) => {
+    e.preventDefault();
+    setError('');
+    try {
+      const res = await api.put(`/expenses/${editExpense.id}`, {
+        description: editDesc,
+        amount: editAmount,
+        reason: editReason
+      });
+      if (res.data.success) {
+        fetchExpenses();
+        setEditExpense(null);
+      }
+    } catch (err) {
+      setError(err.response?.data?.error || 'Failed to update expense.');
+    }
+  };
+
+  const handleDeleteExpense = async (id) => {
+    const reason = window.prompt('Enter mandatory reason for deleting this expense record:');
+    if (!reason) return;
+
+    try {
+      const res = await api.delete(`/expenses/${id}`, { data: { reason } });
+      if (res.data.success) {
+        fetchExpenses();
+      }
+    } catch (err) {
+      alert(err.response?.data?.error || 'Failed to delete expense.');
+    }
+  };
+
+  const downloadAttachment = async (expenseId, filename) => {
+    try {
+      const res = await api.get(`/expenses/${expenseId}/attachment`, {
+        responseType: 'blob'
+      });
+      const url = window.URL.createObjectURL(new Blob([res.data]));
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', filename || 'bill_attachment');
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    } catch (err) {
+      alert('Failed to download attachment. Access restricted.');
+    }
+  };
+
+  const downloadReceipt = async (expenseId) => {
+    try {
+      const res = await api.get(`/reports/expenses/${expenseId}/receipt.pdf`, {
+        responseType: 'blob'
+      });
+      const url = window.URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', `GBH_Receipt_${expenseId.slice(0, 8).toUpperCase()}.pdf`);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    } catch (err) {
+      alert('Failed to generate receipt PDF.');
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900 dark:text-white">Monthly Mess Expenses</h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Authoritative financial expense ledger with supporting bill upload & exact decimal totals
+          </p>
+        </div>
+        <button
+          onClick={() => {
+            setError('');
+            setSuccess('');
+            setShowAddModal(true);
+          }}
+          className="flex items-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold shadow-md transition-all self-start sm:self-auto"
+        >
+          <Plus className="w-4 h-4" />
+          <span>Record Expense</span>
+        </button>
+      </div>
+
+      {/* Financial Summary Card */}
+      {summary && (
+        <div className="bg-slate-900 text-white rounded-3xl p-6 shadow-md border border-slate-800 grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div>
+            <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Total Monthly Sum</p>
+            <h2 className="text-2xl font-black mt-1 text-emerald-400">
+              ₹ {summary.formatted_total_amount}
+            </h2>
+            <p className="text-xs text-slate-400 mt-1">Exact Decimal128 Ledger Total</p>
+          </div>
+          <div>
+            <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Recorded Entries</p>
+            <h2 className="text-2xl font-black mt-1">{summary.total_entries}</h2>
+            <p className="text-xs text-slate-400 mt-1">Transactions this period</p>
+          </div>
+          <div>
+            <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Verified Supporting Bills</p>
+            <h2 className="text-2xl font-black mt-1">{summary.uploaded_bills_count}</h2>
+            <p className="text-xs text-slate-400 mt-1">Attached PDF/Image receipts</p>
+          </div>
+        </div>
+      )}
+
+      {/* Expenses List */}
+      <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-400 uppercase tracking-wider font-semibold bg-slate-50/50 dark:bg-slate-800/30">
+                <th className="py-3 px-4">Date</th>
+                <th className="py-3 px-4">Category</th>
+                <th className="py-3 px-4">Description</th>
+                <th className="py-3 px-4">Amount (INR)</th>
+                <th className="py-3 px-4">Supporting Bill</th>
+                <th className="py-3 px-4 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
+              {expenses.map((e) => (
+                <tr key={e.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                  <td className="py-3 px-4 font-semibold text-slate-900 dark:text-white">{e.expense_date}</td>
+                  <td className="py-3 px-4 font-medium text-blue-600 dark:text-blue-400">{e.category}</td>
+                  <td className="py-3 px-4 text-slate-600 dark:text-slate-300 max-w-[200px] truncate">{e.description}</td>
+                  <td className="py-3 px-4 font-bold text-slate-900 dark:text-white">
+                    ₹ {Number(e.amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                  </td>
+                  <td className="py-3 px-4">
+                    {e.attachment ? (
+                      <button
+                        onClick={() => downloadAttachment(e.id, e.attachment.original_filename)}
+                        className="inline-flex items-center gap-1.5 px-2 py-1 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-md text-[11px]"
+                      >
+                        <FileText className="w-3.5 h-3.5 text-blue-500" />
+                        <span className="truncate max-w-[100px]">{e.attachment.original_filename}</span>
+                      </button>
+                    ) : (
+                      <span className="text-slate-400 italic">No bill</span>
+                    )}
+                  </td>
+                  <td className="py-3 px-4 text-right space-x-1.5">
+                    <button
+                      onClick={() => downloadReceipt(e.id)}
+                      className="p-1 text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 rounded-lg transition-colors"
+                      title="Download Official Voucher / Receipt PDF"
+                    >
+                      <Receipt className="w-4 h-4 inline" />
+                    </button>
+                    <button
+                      onClick={() => {
+                        setEditExpense(e);
+                        setEditDesc(e.description);
+                        setEditAmount(e.amount);
+                        setEditReason('');
+                        setError('');
+                      }}
+                      className="text-slate-500 hover:text-blue-600 p-1 rounded-lg"
+                      title="Edit"
+                    >
+                      <Edit className="w-4 h-4 inline" />
+                    </button>
+                    <button
+                      onClick={() => handleDeleteExpense(e.id)}
+                      className="text-slate-500 hover:text-rose-600 p-1 rounded-lg"
+                      title="Delete"
+                    >
+                      <Trash2 className="w-4 h-4 inline" />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Add Expense Modal */}
+      {showAddModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 max-w-md w-full border border-slate-200 dark:border-slate-800 shadow-xl space-y-4">
+            <h3 className="text-base font-bold text-slate-900 dark:text-white">Record Monthly Expense</h3>
+
+            {error && (
+              <div className="p-3 bg-rose-50 text-rose-600 text-xs rounded-xl flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{error}</span>
+              </div>
+            )}
+            {success && (
+              <div className="p-3 bg-emerald-50 text-emerald-600 text-xs rounded-xl flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>{success}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleAddExpense} className="space-y-3 text-xs">
+              <div>
+                <label className="block text-slate-500 font-semibold mb-1">Expense Date</label>
+                <input
+                  type="date"
+                  required
+                  value={expenseDate}
+                  onChange={(e) => setExpenseDate(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-xl"
+                />
+              </div>
+
+              <div>
+                <label className="block text-slate-500 font-semibold mb-1">Category</label>
+                <select
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-xl"
+                >
+                  {categories.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-slate-500 font-semibold mb-1">Description</label>
+                <input
+                  type="text"
+                  required
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="e.g. 50kg Rice, 10kg Toor Dal"
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-xl"
+                />
+              </div>
+
+              <div>
+                <label className="block text-slate-500 font-semibold mb-1">Amount (INR)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  required
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                  placeholder="e.g. 3250.00"
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-xl"
+                />
+              </div>
+
+              <div>
+                <label className="block text-slate-500 font-semibold mb-1">
+                  Bill Attachment (PDF, JPG, PNG &bull; Max 10MB)
+                </label>
+                <input
+                  type="file"
+                  accept=".pdf,.jpg,.jpeg,.png"
+                  onChange={(e) => setBillFile(e.target.files[0] || null)}
+                  className="w-full text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setShowAddModal(false)}
+                  className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-xl"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-blue-600 text-white font-semibold rounded-xl"
+                >
+                  Save Expense
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Expense Modal */}
+      {editExpense && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 max-w-md w-full border border-slate-200 dark:border-slate-800 shadow-xl space-y-4">
+            <h3 className="text-base font-bold text-slate-900 dark:text-white">Edit Expense Record</h3>
+            
+            {error && (
+              <div className="p-3 bg-rose-50 text-rose-600 text-xs rounded-xl">
+                {error}
+              </div>
+            )}
+
+            <form onSubmit={handleEditExpense} className="space-y-3 text-xs">
+              <div>
+                <label className="block text-slate-500 font-semibold mb-1">Description</label>
+                <input
+                  type="text"
+                  required
+                  value={editDesc}
+                  onChange={(e) => setEditDesc(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-xl"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-500 font-semibold mb-1">Amount (INR)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  required
+                  value={editAmount}
+                  onChange={(e) => setEditAmount(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-xl"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-500 font-semibold mb-1">Mandatory Correction Reason</label>
+                <input
+                  type="text"
+                  required
+                  value={editReason}
+                  onChange={(e) => setEditReason(e.target.value)}
+                  placeholder="e.g. Typo in bill invoice amount"
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-xl"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditExpense(null)}
+                  className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-xl"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-blue-600 text-white font-semibold rounded-xl"
+                >
+                  Save Corrections
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,152 @@
+import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Calendar, AlertCircle, CheckCircle2, Clock } from 'lucide-react';
+import api from '../../api/client';
+
+export default function ApplyReduction() {
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+  const [loading, setLoading] = useState(false);
+  const navigate = useNavigate();
+
+  // Calculate inclusive calendar days: (toDate - fromDate) + 1
+  let calculatedDays = 0;
+  if (fromDate && toDate) {
+    const d1 = new Date(fromDate);
+    const d2 = new Date(toDate);
+    if (d2 >= d1) {
+      const diffTime = d2.getTime() - d1.getTime();
+      calculatedDays = Math.round(diffTime / (1000 * 3600 * 24)) + 1;
+    }
+  }
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    setSuccess('');
+
+    if (calculatedDays < 4) {
+      setError('Minimum reduction duration is 4 continuous calendar days.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const res = await api.post('/reductions/apply', {
+        from_date: fromDate,
+        to_date: toDate,
+        reason
+      });
+      if (res.data.success) {
+        setSuccess(`Reduction request submitted for ${res.data.data.total_days} days. Status: Pending Mess approval.`);
+        setTimeout(() => navigate('/student/reductions'), 2000);
+      }
+    } catch (err) {
+      setError(err.response?.data?.error || 'Failed to submit reduction.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="max-w-2xl mx-auto space-y-6">
+      <div className="bg-white dark:bg-slate-900 rounded-3xl p-8 border border-slate-200 dark:border-slate-800 shadow-xs">
+        <div className="flex items-center gap-3 mb-6">
+          <div className="p-3 bg-blue-50 dark:bg-blue-950 text-blue-600 rounded-2xl">
+            <Calendar className="w-6 h-6" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold text-slate-900 dark:text-white">Apply for Mess Reduction</h1>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Business Rule: Must belong to current month with minimum 4 continuous calendar days
+            </p>
+          </div>
+        </div>
+
+        {error && (
+          <div className="mb-5 p-3.5 bg-rose-50 dark:bg-rose-950 border border-rose-200 dark:border-rose-800 rounded-2xl text-sm text-rose-600 dark:text-rose-400 flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {success && (
+          <div className="mb-5 p-3.5 bg-emerald-50 dark:bg-emerald-950 border border-emerald-200 dark:border-emerald-800 rounded-2xl text-sm text-emerald-600 dark:text-emerald-400 flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{success}</span>
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="space-y-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1.5">
+                From Date
+              </label>
+              <input
+                type="date"
+                required
+                value={fromDate}
+                onChange={(e) => setFromDate(e.target.value)}
+                className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1.5">
+                To Date
+              </label>
+              <input
+                type="date"
+                required
+                value={toDate}
+                onChange={(e) => setToDate(e.target.value)}
+                className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+          </div>
+
+          {/* Inclusive calculation summary box */}
+          <div className="p-4 bg-slate-50 dark:bg-slate-800/60 rounded-2xl border border-slate-200/80 dark:border-slate-700/80 flex items-center justify-between">
+            <div className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
+              <Clock className="w-4 h-4 text-blue-500" />
+              <span>Calculated Total Duration:</span>
+            </div>
+            <div className="text-right">
+              <span className={`text-lg font-bold ${calculatedDays >= 4 ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-white'}`}>
+                {calculatedDays} Days
+              </span>
+              {calculatedDays > 0 && calculatedDays < 4 && (
+                <p className="text-[11px] text-rose-500">Minimum 4 continuous days required</p>
+              )}
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1.5">
+              Reason for Absence
+            </label>
+            <textarea
+              required
+              rows={3}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="e.g. Attending family function / Academic conference"
+              className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={loading || calculatedDays < 4}
+            className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl text-sm shadow-md transition-colors disabled:opacity-50"
+          >
+            {loading ? 'Submitting...' : 'Submit Reduction Request'}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}

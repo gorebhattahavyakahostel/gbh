@@ -1,0 +1,161 @@
+import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { 
+  Building2, Users, Receipt, FileText, ArrowLeftRight, Shield, CheckCircle2, Clock, XCircle, ArrowRight 
+} from 'lucide-react';
+import api from '../../api/client';
+import StatCard from '../../components/common/StatCard';
+import StatusBadge from '../../components/common/StatusBadge';
+
+export default function AdminDashboard() {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const fetchDashboard = async () => {
+      try {
+        const res = await api.get('/admin/dashboard');
+        if (res.data.success) {
+          setData(res.data.data);
+        }
+      } catch (e) {
+        // ignore
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchDashboard();
+  }, []);
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center min-h-[400px]">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+      </div>
+    );
+  }
+
+  if (!data) {
+    return <p className="text-slate-500">Failed to load admin metrics.</p>;
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Admin Master Header */}
+      <div className="bg-linear-to-r from-blue-900 to-indigo-900 rounded-3xl p-6 md:p-8 text-white shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <span className="inline-block px-3 py-1 bg-white/20 rounded-full text-xs font-semibold uppercase tracking-wider mb-2">
+            Hostel Warden Administration
+          </span>
+          <h1 className="text-2xl md:text-3xl font-bold">GBH Control & Governance Center</h1>
+          <p className="text-blue-200 text-sm mt-1">
+            Active Billing Period: <strong>{data.active_billing_period}</strong> &bull; Current Active Mess: <strong>Room {data.current_active_room}</strong>
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <Link
+            to="/admin/rotation"
+            className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 font-semibold text-xs rounded-xl shadow-md transition-all text-white flex items-center gap-1.5"
+          >
+            <ArrowLeftRight className="w-4 h-4" />
+            <span>Handovers ({data.pending_handovers})</span>
+          </Link>
+          <Link
+            to="/admin/reports"
+            className="px-4 py-2.5 bg-white/10 hover:bg-white/20 font-semibold text-xs rounded-xl transition-all text-white flex items-center gap-1.5"
+          >
+            <FileText className="w-4 h-4" />
+            <span>PDF Reports</span>
+          </Link>
+        </div>
+      </div>
+
+      {/* KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <StatCard
+          title="Total Students"
+          value={data.total_students}
+          subtitle={`${data.active_students} active accounts`}
+          icon={Users}
+          color="blue"
+        />
+        <StatCard
+          title="Mess Rooms"
+          value="19 Rooms"
+          subtitle={`Active: Room ${data.current_active_room}`}
+          icon={Building2}
+          color="emerald"
+        />
+        <StatCard
+          title="Monthly Expenses"
+          value={`₹ ${data.formatted_monthly_expenses}`}
+          subtitle={`${data.expense_count} recorded expenses`}
+          icon={Receipt}
+          color="indigo"
+        />
+        <StatCard
+          title="Pending Handovers"
+          value={data.pending_handovers}
+          subtitle="Awaiting Warden approval"
+          icon={ArrowLeftRight}
+          color="amber"
+        />
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <StatCard
+          title="Pending Reductions"
+          value={data.pending_reductions}
+          subtitle="Awaiting decision"
+          icon={Clock}
+          color="amber"
+        />
+        <StatCard
+          title="Approved Reductions"
+          value={data.approved_reductions}
+          subtitle="Sanctioned absences"
+          icon={CheckCircle2}
+          color="emerald"
+        />
+        <StatCard
+          title="Rejected Reductions"
+          value={data.rejected_reductions}
+          subtitle="Declined requests"
+          icon={XCircle}
+          color="rose"
+        />
+      </div>
+
+      {/* Recent Audit Activities */}
+      <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Shield className="w-5 h-5 text-blue-600" />
+            <h3 className="text-base font-bold text-slate-900 dark:text-white">Recent System Audit Trail</h3>
+          </div>
+          <Link
+            to="/admin/audit-logs"
+            className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1"
+          >
+            All Logs <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+
+        <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+          {data.recent_activities?.map((a) => (
+            <div key={a.id} className="py-2.5 flex items-center justify-between gap-2">
+              <div>
+                <span className="font-semibold text-slate-800 dark:text-slate-200">{a.action}</span>
+                <span className="text-slate-400 ml-2">by {a.actor} ({a.actor_role})</span>
+                {a.remarks && <p className="text-slate-500 italic mt-0.5">{a.remarks}</p>}
+              </div>
+              <span className="text-slate-400 shrink-0">
+                {new Date(a.timestamp).toLocaleString()}
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}

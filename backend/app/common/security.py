@@ -1,0 +1,81 @@
+import secrets
+import hashlib
+import time
+import jwt
+from datetime import datetime, timedelta, timezone
+from argon2 import PasswordHasher
+from argon2.exceptions import VerifyMismatchError
+import bcrypt
+from app.config import Config
+
+hasher = PasswordHasher()
+
+# In-memory rate limiting tracker: key -> list of timestamps
+_rate_limit_cache = {}
+
+def hash_password(password: str) -> str:
+    """Hash password using Argon2id with secure defaults."""
+    return hasher.hash(password)
+
+def verify_password(hashed: str, password: str) -> bool:
+    """Verify password against Argon2id hash, with fallback to bcrypt."""
+    try:
+        if hashed.startswith("$argon2"):
+            return hasher.verify(hashed, password)
+        elif hashed.startswith("$2b$") or hashed.startswith("$2a$"):
+            return bcrypt.checkpw(password.encode('utf-8'), hashed.encode('utf-8'))
+        return False
+    except (VerifyMismatchError, Exception):
+        return False
+
+def generate_otp(length: int = 6) -> str:
+    """Generate a cryptographically secure numeric OTP."""
+    digits = [str(secrets.randbelow(10)) for _ in range(length)]
+    return "".join(digits)
+
+def hash_otp(otp: str, session_id: str) -> str:
+    """Hash an OTP bound to its session identifier."""
+    salted = f"{otp}:{session_id}:{Config.SECRET_KEY}"
+    return hashlib.sha256(salted.encode('utf-8')).hexdigest()
+
+def verify_otp_hash(otp: str, session_id: str, stored_hash: str) -> bool:
+    """Verify OTP against stored hash using constant-time comparison."""
+    calculated = hash_otp(otp, session_id)
+    return secrets.compare_digest(calculated, stored_hash)
+
+def generate_jwt_token(payload: dict, expiry_hours: int = 24) -> str:
+    """Generate a signed JWT token."""
+    to_encode = payload.copy()
+    now = datetime.now(timezone.utc)
+    to_encode.update({
+        "iat": now,
+        "exp": now + timedelta(hours=expiry_hours),
+        "iss": "gbh-auth-server"
+    })
+    return jwt.encode(to_encode, Config.JWT_SECRET_KEY, algorithm="HS256")
+
+def decode_jwt_token(token: str) -> dict:
+    """Decode and verify a signed JWT token."""
+    return jwt.decode(token, Config.JWT_SECRET_KEY, algorithms=["HS256"], issuer="gbh-auth-server")
+
+def check_rate_limit(key: str, max_attempts: int, window_seconds: int) -> bool:
+    """
+    Check if an action is within rate limits.
+    Returns True if allowed, False if limit exceeded.
+    """
+    now = time.time()
+    cutoff = now - window_seconds
+    timestamps = _rate_limit_cache.get(key, [])
+    # keep only recent
+    valid_timestamps = [t for t in timestamps if t > cutoff]
+    if len(valid_timestamps) >= max_attempts:
+        _rate_limit_cache[key] = valid_timestamps
+        return False
+    valid_timestamps.append(now)
+    _rate_limit_cache[key] = valid_timestamps
+    return True
+
+def reset_rate_limit(key: str):
+    """Reset rate limit count after successful action."""
+    if key in _rate_limit_cache:
+        del _rate_limit_cache[key]
