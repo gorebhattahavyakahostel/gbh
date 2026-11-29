@@ -83,6 +83,22 @@ def create_app(config_class=Config):
     def internal_error(e):
         return error_response("An internal server error occurred.", 500)
 
+    @app.route("/", methods=["GET"])
+    def home():
+        return jsonify({
+            "success": True,
+            "message": "GBH Backend API is running",
+            "status": "healthy"
+        }), 200
+
+    @app.route("/health", methods=["GET"])
+    def health():
+        return jsonify({
+            "success": True,
+            "service": "GBH",
+            "status": "operational"
+        }), 200
+
     @app.route("/api/v1/health")
     def health_check():
         return jsonify({
@@ -93,20 +109,3 @@ def create_app(config_class=Config):
         })
 
     return app
-
-    @app.route("/", methods=["GET"])
-    def home():
-        return jsonify({
-            "success": True,
-            "message": "GBH Backend API is running",
-            "status": "healthy"
-        }), 200
-
-
-    @app.route("/health", methods=["GET"])
-    def health():
-        return jsonify({
-            "success": True,
-            "service": "GBH",
-            "status": "operational"
-        }), 200
