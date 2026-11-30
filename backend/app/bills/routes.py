@@ -4,7 +4,9 @@ from app.common.auth_middleware import jwt_required, roles_required
 from app.common.timezone import get_current_billing_period
 from app.extensions import mongo
 from app.bills.service import calculate_monthly_bill_split
-from app.reports.generator import generate_bill_sheet_pdf
+from app.reports.generator import generate_bill_sheet_pdf, generate_student_monthly_bill_pdf
+from app.notifications.service import send_email, get_base_email_template, create_in_app_notification
+from app.audit.service import log_audit_event
 
 bills_bp = Blueprint("bills", __name__)
 
@@ -86,3 +88,145 @@ def export_bill_sheet_pdf():
     response.headers["Content-Type"] = "application/pdf"
     response.headers["Content-Disposition"] = f"attachment; filename=GBH_Bill_Sheet_{period}.pdf"
     return response
+
+@bills_bp.route("/send-expenses", methods=["POST"])
+@jwt_required
+@roles_required("admin")
+def send_monthly_expenses_bills():
+    """
+    Dispatch itemized monthly expenses and personalized PDF bills to all students.
+    Only available when the billing portal is locked by administration.
+    """
+    cfg = mongo.db.settings.find_one({"key": "system_config"})
+    if not cfg or not cfg.get("reductions_locked", False):
+        return error_response(
+            "Cannot send expenses while billing portal is unlocked. Please lock the portal before dispatching monthly bills.",
+            400
+        )
+
+    data = request.get_json(silent=True) or {}
+    period = data.get("period", "").strip() or get_current_billing_period()
+
+    bill_split = calculate_monthly_bill_split(period)
+    students = bill_split.get("students", [])
+    summary = bill_split.get("summary", {})
+    payment_rules = bill_split.get("payment_rules", {})
+
+    sent_count = 0
+    failed_count = 0
+
+    for s in students:
+        email = (s.get("email") or "").strip()
+        if not email:
+            continue
+
+        try:
+            pdf_buf = generate_student_monthly_bill_pdf(s, period, summary, payment_rules)
+            pdf_bytes = pdf_buf.getvalue()
+            pdf_name = f"GBH_Bill_{period}_{s.get('student_id', 'resident')}.pdf"
+
+            student_name = s.get("name", "Student")
+            total_payable = s.get("total_payable", 0.0)
+            food_cost = s.get("food_cost", 0.0)
+            common_cost = s.get("common_cost", 0.0)
+            mess_bill = s.get("mess_bill", 0.0)
+            room_rent = s.get("room_rent", 0.0)
+            days_present = s.get("days_present", 30)
+            reduction_days = s.get("reduction_days", 0)
+            mpd = summary.get("mpd", 0.0)
+            grand_expenses = summary.get("grand_total_expenses", 0.0)
+            due_date = payment_rules.get("due_date_formatted", "10th of next month")
+
+            html_content = f"""
+            <p>Dear <strong>{student_name}</strong> (ID: {s.get('student_id')}, Room: {s.get('hostel_room_number')}),</p>
+            <p>The monthly hostel mess and room rent bill for <strong>{period}</strong> has been finalized by administration.</p>
+            
+            <div style="background-color: #f1f5f9; border-left: 4px solid #2563eb; padding: 16px; margin: 20px 0; border-radius: 4px;">
+              <p style="margin: 0; font-size: 13px; color: #475569;">Total Amount Payable</p>
+              <h2 style="margin: 4px 0 0 0; font-size: 28px; color: #0f172a;">₹ {total_payable:,.2f}</h2>
+              <p style="margin: 4px 0 0 0; font-size: 12px; color: #64748b;">Due Date: <strong>{due_date}</strong></p>
+            </div>
+
+            <h3 style="color: #1e293b; font-size: 14px; margin-top: 18px;">Your Monthly Bill Breakdown:</h3>
+            <table style="width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 20px;">
+              <tr style="border-bottom: 1px solid #e2e8f0;">
+                <td style="padding: 8px 0; color: #64748b;">Attendance / Present Days:</td>
+                <td style="padding: 8px 0; text-align: right; font-weight: bold; color: #0f172a;">{days_present} days ({reduction_days} days reduction)</td>
+              </tr>
+              <tr style="border-bottom: 1px solid #e2e8f0;">
+                <td style="padding: 8px 0; color: #64748b;">Daily Food Cost (M.P.D):</td>
+                <td style="padding: 8px 0; text-align: right; font-weight: bold; color: #0f172a;">₹ {mpd:,.2f} / day</td>
+              </tr>
+              <tr style="border-bottom: 1px solid #e2e8f0;">
+                <td style="padding: 8px 0; color: #64748b;">Food Cost Share:</td>
+                <td style="padding: 8px 0; text-align: right; font-weight: bold; color: #0f172a;">₹ {food_cost:,.2f}</td>
+              </tr>
+              <tr style="border-bottom: 1px solid #e2e8f0;">
+                <td style="padding: 8px 0; color: #64748b;">Common Charges Share:</td>
+                <td style="padding: 8px 0; text-align: right; font-weight: bold; color: #0f172a;">₹ {common_cost:,.2f}</td>
+              </tr>
+              <tr style="border-bottom: 1px solid #e2e8f0;">
+                <td style="padding: 8px 0; color: #64748b;">Mess Bill Subtotal:</td>
+                <td style="padding: 8px 0; text-align: right; font-weight: bold; color: #0f172a;">₹ {mess_bill:,.2f}</td>
+              </tr>
+              <tr style="border-bottom: 1px solid #e2e8f0;">
+                <td style="padding: 8px 0; color: #64748b;">Fixed Room Rent:</td>
+                <td style="padding: 8px 0; text-align: right; font-weight: bold; color: #0f172a;">₹ {room_rent:,.2f}</td>
+              </tr>
+              <tr style="border-top: 2px solid #0f172a; font-weight: bold;">
+                <td style="padding: 10px 0; color: #0f172a;">Grand Total Payable:</td>
+                <td style="padding: 10px 0; text-align: right; color: #16a34a; font-size: 16px;">₹ {total_payable:,.2f}</td>
+              </tr>
+            </table>
+
+            <div style="background-color: #eff6ff; border: 1px solid #bfdbfe; border-radius: 6px; padding: 12px; font-size: 12px; color: #1e40af; margin-bottom: 20px;">
+              <strong>Hostel Overall Expenses:</strong> Grand total recorded expenses for {period}: <strong>₹ {grand_expenses:,.2f}</strong>.
+              Your official itemized statement PDF is attached to this email.
+            </div>
+
+            <p style="font-size: 12px; color: #64748b;">Please verify your details and pay before the due date to avoid late fines.</p>
+            """
+
+            subject = f"Monthly Mess & Room Rent Bill - {period} - ₹{total_payable:,.2f}"
+            template = get_base_email_template("Monthly Hostel Bill Statement", html_content)
+
+            ok = send_email(
+                to_email=email,
+                subject=subject,
+                html_body=template,
+                attachment_data=pdf_bytes,
+                attachment_name=pdf_name
+            )
+            if ok:
+                sent_count += 1
+            else:
+                failed_count += 1
+
+            # In-app notification
+            create_in_app_notification(
+                recipient_email=email,
+                recipient_role="student",
+                title=f"Monthly Bill for {period}: ₹{total_payable:,.2f}",
+                message=f"Your monthly mess and room bill for {period} is ₹{total_payable:,.2f}. Due date: {due_date}. An itemized copy has been sent to your email.",
+                category="billing"
+            )
+        except Exception as e:
+            failed_count += 1
+            print(f"[SEND BILLS ERROR for {email}]: {e}")
+
+    log_audit_event(
+        actor=g.current_user["email"],
+        actor_role="admin",
+        action="MONTHLY_EXPENSES_MAILS_DISPATCHED",
+        target_type="bills",
+        target_id=period,
+        new_values={"sent_count": sent_count, "failed_count": failed_count, "period": period},
+        ip_address=request.remote_addr or ""
+    )
+
+    return success_response({
+        "period": period,
+        "sent_count": sent_count,
+        "failed_count": failed_count,
+        "total_students": len(students)
+    }, f"Monthly expenses statements successfully dispatched to {sent_count} students with attached PDF bills.")

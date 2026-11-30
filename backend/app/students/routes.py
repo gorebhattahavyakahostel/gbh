@@ -360,6 +360,60 @@ def update_student(student_id):
 
     # Apply updates
     updates = {}
+    email_updated = False
+    old_email = (student.get("email") or "").lower()
+    new_email = (data.get("email") or "").strip().lower() if "email" in data else ""
+
+    if new_email and new_email != old_email:
+        if user["role"] != "admin":
+            return error_response("Only administrators can update student email addresses.", 403)
+        if not is_valid_email(new_email):
+            return error_response("Invalid email format for student email.", 400)
+
+        # Check uniqueness across students and users
+        conflict_student = mongo.db.students.find_one({"email": new_email, "student_id": {"$ne": student_id}})
+        conflict_user = mongo.db.users.find_one({"email": new_email, "student_id": {"$ne": student_id}})
+        if conflict_student or conflict_user:
+            return error_response(f"Email '{new_email}' is already associated with another account.", 400)
+
+        token = secrets.token_urlsafe(32)
+        token_expires = now_utc + timedelta(days=3)
+
+        updates["email"] = new_email
+        updates["account_status"] = "pending_activation"
+        updates["email_verified"] = False
+        updates["activation_token"] = token
+        updates["activation_token_expires"] = token_expires
+
+        # Update user login record to point to new email and require verification
+        mongo.db.users.update_one(
+            {"student_id": student_id},
+            {"$set": {
+                "email": new_email,
+                "email_verified": False,
+                "updated_at": now_utc
+            }}
+        )
+
+        email_updated = True
+
+        # Send verification link to student's new email address
+        frontend_base = request.headers.get("Origin") or Config.FRONTEND_URL
+        activation_url = f"{frontend_base}/activate?token={token}"
+        html = f"""
+        <p>Hello {student.get('name', 'Student')},</p>
+        <p>The hostel administration has updated your registered email address on the GBH Portal to <strong>{new_email}</strong>.</p>
+        <p>To verify this new email address and confirm your account, please click the button below:</p>
+        <div style="text-align: center; margin: 25px 0;">
+          <a href="{activation_url}" style="background-color: #2563eb; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block;">
+            Verify Email Address & Confirm Account
+          </a>
+        </div>
+        <p style="font-size:12px; color:#64748b;">Or paste this link into your browser:<br/>{activation_url}</p>
+        <p style="font-size:12px; color:#94a3b8;">This verification link is valid for 3 days.</p>
+        """
+        send_email(new_email, "Verify Your Updated GBH Email Address", get_base_email_template("Email Verification Required", html))
+
     if "name" in data and data["name"]:
         updates["name"] = data["name"].strip()
     if "mobile" in data and is_valid_mobile(data["mobile"]):
@@ -369,7 +423,9 @@ def update_student(student_id):
     if "monthly_rent" in data:
         updates["monthly_rent"] = to_decimal128(data["monthly_rent"])
     if "account_status" in data and data["account_status"] in ["active", "inactive"]:
-        updates["account_status"] = data["account_status"]
+        # If email was updated, account_status is pending_activation for self-verification
+        if not email_updated:
+            updates["account_status"] = data["account_status"]
 
     updates["updated_at"] = now_utc
 
@@ -382,13 +438,14 @@ def update_student(student_id):
         action="STUDENT_PROFILE_UPDATED",
         target_type="student",
         target_id=student_id,
-        previous_values={"name": student.get("name"), "mobile": student.get("mobile")},
+        previous_values={"name": student.get("name"), "mobile": student.get("mobile"), "email": old_email},
         new_values=updates,
-        remarks=data.get("remarks", ""),
+        remarks=data.get("remarks", "") + (" (Email updated, verification email dispatched to student)" if email_updated else ""),
         ip_address=request.remote_addr or ""
     )
 
-    return success_response(None, "Student profile updated successfully.")
+    msg = "Student profile updated successfully. A verification link has been emailed to the new address for student self-verification." if email_updated else "Student profile updated successfully."
+    return success_response(None, msg)
 
 @students_bp.route("/<student_id>", methods=["DELETE"])
 @jwt_required

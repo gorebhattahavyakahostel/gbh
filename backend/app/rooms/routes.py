@@ -261,3 +261,99 @@ def admin_reset_mess_account(room_number):
     )
 
     return success_response(None, f"Mess account for Room {room_number} has been reset by Admin.")
+
+@rooms_bp.route("", methods=["POST"])
+@jwt_required
+@roles_required("admin")
+def add_room():
+    """Admin adds a new mess room to the system."""
+    data = request.get_json() or {}
+    try:
+        room_number = int(data.get("room_number", 0))
+        if room_number <= 0:
+            return error_response("A valid positive room number is required.", 400)
+    except (ValueError, TypeError):
+        return error_response("Valid numeric room number is required.", 400)
+
+    # Check if room number already exists
+    existing = mongo.db.rooms.find_one({"room_number": room_number})
+    if existing:
+        return error_response(f"Room {room_number} already exists in the system.", 400)
+
+    floor = data.get("floor")
+    if floor is None or floor == "":
+        floor = room_number // 100
+    else:
+        try:
+            floor = int(floor)
+        except ValueError:
+            floor = room_number // 100
+
+    default_rent = 2000.0 if room_number == 301 else 1200.0
+    try:
+        monthly_rent = float(data.get("monthly_rent", default_rent))
+        if monthly_rent < 0:
+            return error_response("Monthly rent cannot be negative.", 400)
+    except (ValueError, TypeError):
+        monthly_rent = default_rent
+
+    now_utc = datetime.now(timezone.utc)
+    rep_email = f"rep{room_number}@gbh.local"
+    new_room = {
+        "room_number": room_number,
+        "floor": floor,
+        "monthly_rent": monthly_rent,
+        "status": "inactive",
+        "is_current_active": False,
+        "representative": {
+            "name": f"Room {room_number} Representative",
+            "email": rep_email,
+            "mobile": ""
+        },
+        "created_at": now_utc,
+        "updated_at": now_utc
+    }
+    mongo.db.rooms.insert_one(new_room)
+
+    # Ensure mess representative user exists for rotation and login
+    if not mongo.db.users.find_one({"role": "mess_representative", "assigned_room": room_number}):
+        mongo.db.users.insert_one({
+            "email": rep_email,
+            "password_hash": hash_password(f"MessRep@{room_number}"),
+            "role": "mess_representative",
+            "name": f"Room {room_number} Representative",
+            "assigned_room": room_number,
+            "is_active": True,
+            "email_verified": True,
+            "created_at": now_utc,
+            "updated_at": now_utc
+        })
+
+    log_audit_event(
+        actor=g.current_user["email"],
+        actor_role="admin",
+        action="ROOM_CREATED",
+        target_type="room",
+        target_id=str(room_number),
+        new_values={"room_number": room_number, "floor": floor, "monthly_rent": monthly_rent},
+        ip_address=request.remote_addr or ""
+    )
+
+    new_room["_id"] = str(new_room["_id"])
+    return success_response(new_room, f"Room {room_number} added successfully.", 201)
+
+@rooms_bp.route("/<int:room_number>/residents", methods=["GET"])
+@jwt_required
+def get_room_residents(room_number):
+    """Fetch all students residing in a specific hostel room."""
+    residents = list(mongo.db.students.find({
+        "hostel_room_number": {"$in": [room_number, str(room_number)]},
+        "account_status": {"$ne": "inactive"}
+    }, {"password_hash": 0}).sort("name", 1))
+
+    for r in residents:
+        r["_id"] = str(r["_id"])
+        if "monthly_rent" in r:
+            r["monthly_rent"] = float(to_decimal(r["monthly_rent"]))
+
+    return success_response(residents)

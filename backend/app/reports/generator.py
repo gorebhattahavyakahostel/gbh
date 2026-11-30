@@ -447,3 +447,138 @@ def generate_bill_sheet_pdf(bill_data: dict, hostel_name: str = "Govt Boys Hoste
     story.append(Table(sig_data, colWidths=[265, 265]))
 
     return build_pdf_buffer(story)
+
+def generate_student_monthly_bill_pdf(student_data: dict, period: str, summary: dict, payment_rules: dict = None, hostel_name: str = "Govt Boys Hostel (GBH)") -> io.BytesIO:
+    """Generate official personalized monthly mess and room rent statement PDF for an individual student."""
+    styles = get_base_styles()
+    story = []
+    rules = payment_rules or {}
+
+    # Header
+    story.append(Paragraph(f"<b>{hostel_name}</b>", styles['GBHTitle']))
+    story.append(Paragraph("GBH HOSTEL MESS MANAGEMENT SYSTEM &bull; OFFICIAL STATEMENT", styles['GBHSubtitle']))
+    story.append(Spacer(1, 10))
+    story.append(HRFlowable(width="100%", thickness=1.5, color=colors.HexColor('#0284c7'), spaceAfter=12))
+
+    story.append(Paragraph("INDIVIDUAL MONTHLY MESS & ROOM RENT INVOICE", styles['ReportHeader']))
+    story.append(Spacer(1, 10))
+
+    # Student Meta Box
+    student_name = student_data.get("name", "Student")
+    student_id = student_data.get("student_id", "")
+    room_no = student_data.get("hostel_room_number", "")
+    due_date = rules.get("due_date_formatted", "10th of next month")
+
+    meta_table_data = [
+        [
+            Paragraph("<b>Resident Student:</b>", styles['TableCellBold']), Paragraph(f"{student_name} ({student_id})", styles['TableCellBold']),
+            Paragraph("<b>Billing Period:</b>", styles['TableCellBold']), Paragraph(f"Month: {period}", styles['TableCell'])
+        ],
+        [
+            Paragraph("<b>Hostel Room:</b>", styles['TableCellBold']), Paragraph(f"Room {room_no}", styles['TableCellBold']),
+            Paragraph("<b>Payment Due Date:</b>", styles['TableCellBold']), Paragraph(due_date, styles['TableCellBold'])
+        ]
+    ]
+    t_meta = Table(meta_table_data, colWidths=[110, 160, 110, 150])
+    t_meta.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (-1, -1), colors.HexColor('#f8fafc')),
+        ('BOX', (0, 0), (-1, -1), 1, colors.HexColor('#cbd5e1')),
+        ('INNERGRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#e2e8f0')),
+        ('TOPPADDING', (0, 0), (-1, -1), 6),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
+    ]))
+    story.append(t_meta)
+    story.append(Spacer(1, 12))
+
+    # Attendance & Cost Summary Row
+    days_in_month = student_data.get("days_in_month", 30)
+    reduction_days = student_data.get("reduction_days", 0)
+    days_present = student_data.get("days_present", 30)
+    mpd = summary.get("mpd", student_data.get("mpd", 0.0))
+
+    attend_data = [
+        [
+            Paragraph("Days in Month", styles['TableHeader']),
+            Paragraph("Approved Reductions", styles['TableHeader']),
+            Paragraph("Days Present (Billable)", styles['TableHeader']),
+            Paragraph("Meal Per Day (M.P.D)", styles['TableHeader'])
+        ],
+        [
+            Paragraph(f"{days_in_month} days", styles['TableCellBold']),
+            Paragraph(f"{reduction_days} days", styles['TableCellBold']),
+            Paragraph(f"<b>{days_present} days</b>", styles['TableCellBold']),
+            Paragraph(f"₹ {mpd:,.2f} / day", styles['TableCellBold'])
+        ]
+    ]
+    t_attend = Table(attend_data, colWidths=[130, 130, 140, 130])
+    t_attend.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#1e293b')),
+        ('BACKGROUND', (0, 1), (-1, 1), colors.HexColor('#f1f5f9')),
+        ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+        ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#cbd5e1')),
+        ('TOPPADDING', (0, 0), (-1, -1), 6),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 6)
+    ]))
+    story.append(t_attend)
+    story.append(Spacer(1, 14))
+
+    # Itemized Financial Breakdown Table
+    food_cost = student_data.get("food_cost", 0.0)
+    common_cost = student_data.get("common_cost", 0.0)
+    mess_bill = student_data.get("mess_bill", 0.0)
+    room_rent = student_data.get("room_rent", 0.0)
+    total_payable = student_data.get("total_payable", 0.0)
+
+    breakdown_data = [
+        [Paragraph("Particulars / Charge Head", styles['TableHeader']), Paragraph("Calculation Basis", styles['TableHeader']), Paragraph("Amount (INR)", styles['TableHeader'])],
+        [Paragraph("<b>Food Cost Share</b>", styles['TableCellBold']), Paragraph(f"{days_present} days present &times; ₹{mpd:.2f} (M.P.D)", styles['TableCell']), Paragraph(f"₹ {food_cost:,.2f}", styles['TableCellBold'])],
+        [Paragraph("<b>Common Mess Charge</b>", styles['TableCellBold']), Paragraph("Shared equally across all hostel residents", styles['TableCell']), Paragraph(f"₹ {common_cost:,.2f}", styles['TableCellBold'])],
+        [Paragraph("<b>Subtotal (Mess Bill)</b>", styles['TableCellBold']), Paragraph("Food share + Common charge", styles['TableCell']), Paragraph(f"<b>₹ {mess_bill:,.2f}</b>", styles['TableCellBold'])],
+        [Paragraph("<b>Fixed Hostel Room Rent</b>", styles['TableCellBold']), Paragraph(f"Monthly room allocation fee (Room {room_no})", styles['TableCell']), Paragraph(f"₹ {room_rent:,.2f}", styles['TableCellBold'])],
+        [Paragraph("<b>GRAND TOTAL AMOUNT PAYABLE</b>", styles['TableHeader']), Paragraph("Mess Bill + Room Rent", styles['TableHeader']), Paragraph(f"<b>₹ {total_payable:,.2f}</b>", styles['TableHeader'])],
+    ]
+
+    t_breakdown = Table(breakdown_data, colWidths=[200, 200, 130])
+    t_breakdown.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#0f172a')),
+        ('BACKGROUND', (0, -1), (-1, -1), colors.HexColor('#1d4ed8')),
+        ('BOX', (0, 0), (-1, -1), 1, colors.HexColor('#cbd5e1')),
+        ('INNERGRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#e2e8f0')),
+        ('TOPPADDING', (0, 0), (-1, -1), 6),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
+        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+        ('ROWBACKGROUNDS', (0, 1), (-1, -2), [colors.white, colors.HexColor('#f8fafc')])
+    ]))
+    story.append(t_breakdown)
+    story.append(Spacer(1, 14))
+
+    # Hostel Monthly Expenses Overview
+    grand_expenses = summary.get("grand_total_expenses", 0.0)
+    total_food = summary.get("total_food_cost", 0.0)
+    total_common = summary.get("total_common_cost", 0.0)
+
+    hostel_data = [
+        [Paragraph("<b>Hostel Expense Overview for Billing Period:</b>", styles['TableCellBold'])],
+        [Paragraph(f"Total Recorded Hostel Expenses: <b>₹ {grand_expenses:,.2f}</b> (Food Purchases: <b>₹ {total_food:,.2f}</b> | Common Maintenance & Utilities: <b>₹ {total_common:,.2f}</b>)", styles['TableCell'])],
+        [Paragraph(f"<b>Payment Instructions:</b> Please remit the total payable amount of <b>₹ {total_payable:,.2f}</b> on or before <b>{due_date}</b>. Late fine: ₹10/day from 11th-15th, ₹20/day after 15th.", styles['TableCell'])]
+    ]
+    t_hostel = Table(hostel_data, colWidths=[530])
+    t_hostel.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (-1, -1), colors.HexColor('#eff6ff')),
+        ('BOX', (0, 0), (-1, -1), 0.5, colors.HexColor('#93c5fd')),
+        ('TOPPADDING', (0, 0), (-1, -1), 6),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
+    ]))
+    story.append(t_hostel)
+    story.append(Spacer(1, 28))
+
+    # Signatures
+    sig_data = [
+        [
+            Paragraph("________________________________________<br/><b>Mess Representative</b>", styles['GBHSubtitle']),
+            Paragraph("________________________________________<br/><b>Hostel Warden / Administrator</b>", styles['GBHSubtitle'])
+        ]
+    ]
+    story.append(Table(sig_data, colWidths=[265, 265]))
+
+    return build_pdf_buffer(story)

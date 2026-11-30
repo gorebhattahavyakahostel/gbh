@@ -22,6 +22,7 @@ export default function AdminStudents() {
   // Admin Direct Edit
   const [editStudent, setEditStudent] = useState(null);
   const [editName, setEditName] = useState('');
+  const [editEmail, setEditEmail] = useState('');
   const [editMobile, setEditMobile] = useState('');
   const [editRent, setEditRent] = useState('');
   const [editStatus, setEditStatus] = useState('active');
@@ -100,15 +101,16 @@ export default function AdminStudents() {
     try {
       const res = await api.put(`/students/${editStudent.student_id}`, {
         name: editName,
+        email: editEmail,
         mobile: editMobile,
         monthly_rent: editRent,
         account_status: editStatus,
         remarks: adminRemarks || 'Administrative profile modification by Warden'
       });
       if (res.data.success) {
-        setSuccess('Student updated successfully.');
+        setSuccess(res.data.message || 'Student updated successfully.');
         fetchStudents();
-        setTimeout(() => setEditStudent(null), 1500);
+        setTimeout(() => setEditStudent(null), 2500);
       }
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to update student.');
@@ -182,6 +184,7 @@ export default function AdminStudents() {
                         onClick={() => {
                           setEditStudent(s);
                           setEditName(s.name);
+                          setEditEmail(s.email || '');
                           setEditMobile(s.mobile);
                           setEditRent(s.monthly_rent);
                           setEditStatus(s.account_status);
@@ -243,6 +246,21 @@ export default function AdminStudents() {
                   onChange={(e) => setEditName(e.target.value)}
                   className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-xl"
                 />
+              </div>
+              <div>
+                <label className="block text-slate-500 font-semibold mb-1">Email Address</label>
+                <input
+                  type="email"
+                  required
+                  value={editEmail}
+                  onChange={(e) => setEditEmail(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-xl"
+                />
+                {editStudent && editEmail.trim().toLowerCase() !== (editStudent.email || '').toLowerCase() && (
+                  <p className="text-[11px] text-amber-600 dark:text-amber-400 mt-1 font-medium bg-amber-50 dark:bg-amber-950/40 p-2 rounded-lg border border-amber-200 dark:border-amber-800">
+                    Self-Verification Required: If you change this email, a verification link will be dispatched to this new address, and the student must verify it themselves to activate access.
+                  </p>
+                )}
               </div>
               <div>
                 <label className="block text-slate-500 font-semibold mb-1">Mobile</label>

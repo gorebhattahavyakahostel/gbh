@@ -1,7 +1,9 @@
+import base64
 import smtplib
 import requests
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
+from email.mime.application import MIMEApplication
 from datetime import datetime, timezone
 from flask import current_app
 from app.config import Config
@@ -38,9 +40,10 @@ def create_in_app_notification(
     except Exception as e:
         print(f"[NOTIFICATION ERROR] Failed to create in-app notification: {e}")
 
-def send_email(to_email: str, subject: str, html_body: str, text_body: str = None) -> bool:
+def send_email(to_email: str, subject: str, html_body: str, text_body: str = None, attachment_data: bytes = None, attachment_name: str = None) -> bool:
     """
     Send an email using configured Brevo API (preferred) or SMTP fallback.
+    Supports optional file attachment (e.g. PDF statement).
     Logs success or failure to `email_logs` collection.
     Will not throw unhandled exception to prevent database transaction corruption.
     """
@@ -65,12 +68,14 @@ def send_email(to_email: str, subject: str, html_body: str, text_body: str = Non
                 "subject": subject,
                 "provider": "mock",
                 "status": "mocked",
+                "has_attachment": bool(attachment_data),
+                "attachment_name": attachment_name,
                 "body_snippet": text_body[:200] if text_body else html_body[:200],
                 "timestamp": now_utc
             })
         except Exception:
             pass
-        print(f"[MOCK EMAIL to {to_email_clean}] Subject: {subject}")
+        print(f"[MOCK EMAIL to {to_email_clean}] Subject: {subject} (Attachment: {attachment_name or 'None'})")
         return True
 
     # 2. Preferred: Brevo API v3
@@ -100,7 +105,15 @@ def send_email(to_email: str, subject: str, html_body: str, text_body: str = Non
             if text_body:
                 payload["textContent"] = text_body
 
-            resp = requests.post(url, headers=headers, json=payload, timeout=12)
+            if attachment_data and attachment_name:
+                payload["attachment"] = [
+                    {
+                        "name": attachment_name,
+                        "content": base64.b64encode(attachment_data).decode("utf-8")
+                    }
+                ]
+
+            resp = requests.post(url, headers=headers, json=payload, timeout=15)
             if resp.status_code in (200, 201):
                 resp_data = resp.json() if resp.text else {}
                 message_id = resp_data.get("messageId")
@@ -110,6 +123,8 @@ def send_email(to_email: str, subject: str, html_body: str, text_body: str = Non
                         "subject": subject,
                         "provider": "brevo",
                         "status": "sent",
+                        "has_attachment": bool(attachment_data),
+                        "attachment_name": attachment_name,
                         "message_id": message_id,
                         "timestamp": now_utc
                     })
@@ -148,7 +163,23 @@ def send_email(to_email: str, subject: str, html_body: str, text_body: str = Non
 
     # 3. SMTP Fallback if Brevo is not configured or failed
     if Config.SMTP_HOST:
-        msg = MIMEMultipart("alternative")
+        if attachment_data and attachment_name:
+            msg = MIMEMultipart("mixed")
+            alt_part = MIMEMultipart("alternative")
+            if text_body:
+                alt_part.attach(MIMEText(text_body, "plain"))
+            alt_part.attach(MIMEText(html_body, "html"))
+            msg.attach(alt_part)
+
+            part = MIMEApplication(attachment_data, Name=attachment_name)
+            part['Content-Disposition'] = f'attachment; filename="{attachment_name}"'
+            msg.attach(part)
+        else:
+            msg = MIMEMultipart("alternative")
+            if text_body:
+                msg.attach(MIMEText(text_body, "plain"))
+            msg.attach(MIMEText(html_body, "html"))
+
         msg["Subject"] = f"[GBH] {subject}"
         msg["From"] = Config.SMTP_FROM
         msg["To"] = to_email_clean

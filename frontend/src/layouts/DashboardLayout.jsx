@@ -1,11 +1,13 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { 
   Building2, Users, FileText, Receipt, ArrowLeftRight, Bell, Settings, 
-  LogOut, Sun, Moon, Menu, X, Shield, Calendar, UserCheck, CheckCircle2, AlertTriangle, Calculator
+  LogOut, Sun, Moon, Menu, X, Shield, Calendar, UserCheck, CheckCircle2, AlertTriangle, Calculator,
+  Lock, Unlock, Send, Loader2
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import api from '../api/client';
 
 export default function DashboardLayout({ children }) {
   const { user, logout } = useAuth();
@@ -13,6 +15,79 @@ export default function DashboardLayout({ children }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  // Admin Lock & Send Expenses State
+  const [isLocked, setIsLocked] = useState(false);
+  const [isTogglingLock, setIsTogglingLock] = useState(false);
+  const [isSendingExpenses, setIsSendingExpenses] = useState(false);
+  const [adminFeedback, setAdminFeedback] = useState(null);
+
+  const fetchLockStatus = async () => {
+    if (user?.role !== 'admin') return;
+    try {
+      const res = await api.get('/reductions/lock-status');
+      if (res.data.success) {
+        setIsLocked(Boolean(res.data.data.is_locked));
+      }
+    } catch (e) {
+      // ignore
+    }
+  };
+
+  useEffect(() => {
+    fetchLockStatus();
+  }, [user?.role]);
+
+  const handleToggleLock = async () => {
+    setIsTogglingLock(true);
+    setAdminFeedback(null);
+    try {
+      const res = await api.post('/reductions/toggle-lock');
+      if (res.data.success) {
+        const newLocked = Boolean(res.data.data.is_locked);
+        setIsLocked(newLocked);
+        setAdminFeedback({
+          type: 'success',
+          msg: newLocked
+            ? 'Portal Locked: Student reductions & mess room expenses entry are now locked.'
+            : 'Portal Unlocked: Student reductions & mess room expenses entry are now open.'
+        });
+        setTimeout(() => setAdminFeedback(null), 6000);
+      }
+    } catch (err) {
+      setAdminFeedback({
+        type: 'error',
+        msg: err.response?.data?.error || 'Failed to toggle portal lock status.'
+      });
+    } finally {
+      setIsTogglingLock(false);
+    }
+  };
+
+  const handleSendExpenses = async () => {
+    if (!window.confirm('Send monthly expenses statement and PDF bills to all students for the active billing period?')) {
+      return;
+    }
+    setIsSendingExpenses(true);
+    setAdminFeedback(null);
+    try {
+      const res = await api.post('/bills/send-expenses');
+      if (res.data.success) {
+        setAdminFeedback({
+          type: 'success',
+          msg: res.data.message || `Monthly expenses and PDF bills sent to ${res.data.data?.sent_count} students.`
+        });
+        setTimeout(() => setAdminFeedback(null), 8000);
+      }
+    } catch (err) {
+      setAdminFeedback({
+        type: 'error',
+        msg: err.response?.data?.error || 'Failed to dispatch monthly expenses bills.'
+      });
+    } finally {
+      setIsSendingExpenses(false);
+    }
+  };
 
   const handleLogout = async () => {
     await logout();
@@ -69,6 +144,33 @@ export default function DashboardLayout({ children }) {
           <span className="font-bold text-lg text-slate-900 dark:text-white">GBH</span>
         </div>
         <div className="flex items-center gap-2">
+          {user?.role === 'admin' && (
+            <div className="flex items-center gap-1.5 mr-1">
+              {isLocked && (
+                <button
+                  type="button"
+                  onClick={handleSendExpenses}
+                  disabled={isSendingExpenses}
+                  className="px-2 py-1 rounded-lg bg-blue-600 text-white text-[11px] font-bold flex items-center gap-1 shadow-xs cursor-pointer disabled:opacity-50"
+                  title="Send Expenses"
+                >
+                  <Send className="w-3 h-3" />
+                  <span>Send</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleToggleLock}
+                disabled={isTogglingLock}
+                className={`px-2 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 cursor-pointer ${
+                  isLocked ? 'bg-rose-50 text-rose-700 border-rose-300' : 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                }`}
+              >
+                {isLocked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
+                <span>{isLocked ? 'Locked' : 'Open'}</span>
+              </button>
+            </div>
+          )}
           <button
             onClick={toggleTheme}
             className="p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
@@ -174,6 +276,63 @@ export default function DashboardLayout({ children }) {
             </p>
           </div>
           <div className="flex items-center gap-3">
+            {user?.role === 'admin' && (
+              <div className="flex items-center gap-2 mr-2">
+                {/* Send Expenses button - unhidden ONLY when locked */}
+                {isLocked && (
+                  <button
+                    type="button"
+                    onClick={handleSendExpenses}
+                    disabled={isSendingExpenses}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+                    title="Send monthly expenses statement and PDF bills to all students"
+                  >
+                    {isSendingExpenses ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>Sending Expenses...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Send className="w-3.5 h-3.5" />
+                        <span>Send Expenses</span>
+                      </>
+                    )}
+                  </button>
+                )}
+
+                {/* Lock / Unlock Toggle Button in Navbar */}
+                <button
+                  type="button"
+                  onClick={handleToggleLock}
+                  disabled={isTogglingLock}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all border shadow-xs cursor-pointer ${
+                    isLocked
+                      ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-300 dark:border-rose-800 hover:bg-rose-100 dark:hover:bg-rose-900/40'
+                      : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/40'
+                  }`}
+                  title={isLocked ? 'Billing Portal is LOCKED: Click to Unlock' : 'Billing Portal is OPEN: Click to Lock'}
+                >
+                  {isTogglingLock ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Updating...</span>
+                    </>
+                  ) : isLocked ? (
+                    <>
+                      <Lock className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
+                      <span>Locked (Click to Unlock)</span>
+                    </>
+                  ) : (
+                    <>
+                      <Unlock className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                      <span>Open (Click to Lock)</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
+
             <button
               onClick={toggleTheme}
               className="p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
@@ -199,6 +358,19 @@ export default function DashboardLayout({ children }) {
             </div>
           </div>
         </header>
+
+        {adminFeedback && (
+          <div className={`mx-4 md:mx-8 mt-4 p-3 rounded-2xl text-xs font-semibold flex items-center justify-between shadow-xs ${
+            adminFeedback.type === 'success'
+              ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+              : 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
+          }`}>
+            <span>{adminFeedback.msg}</span>
+            <button onClick={() => setAdminFeedback(null)} className="text-xs font-bold opacity-70 hover:opacity-100 ml-2">
+              &times;
+            </button>
+          </div>
+        )}
 
         <div className="flex-1 p-4 md:p-8">
           {children}

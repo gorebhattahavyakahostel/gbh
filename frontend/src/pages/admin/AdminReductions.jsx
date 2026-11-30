@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { FileText, CheckCircle2, XCircle, AlertCircle, Edit, Clock, Lock, Unlock } from 'lucide-react';
+import { FileText, CheckCircle2, XCircle, AlertCircle, Edit, Clock } from 'lucide-react';
 import api from '../../api/client';
 import StatusBadge from '../../components/common/StatusBadge';
 import { formatDate, formatDateRange } from '../../utils/date';
@@ -9,11 +9,6 @@ export default function AdminReductions() {
   const [statusFilter, setStatusFilter] = useState('');
   const [period, setPeriod] = useState('2026-11');
   const [loading, setLoading] = useState(true);
-
-  // Reductions Application Lock State
-  const [isLocked, setIsLocked] = useState(false);
-  const [isTogglingLock, setIsTogglingLock] = useState(false);
-  const [lockFeedback, setLockFeedback] = useState(null);
 
   // Override Modal
   const [activeReq, setActiveReq] = useState(null);
@@ -46,47 +41,9 @@ export default function AdminReductions() {
     }
   };
 
-  const fetchLockStatus = async () => {
-    try {
-      const res = await api.get('/reductions/lock-status');
-      if (res.data.success) {
-        setIsLocked(Boolean(res.data.data.is_locked));
-      }
-    } catch (e) {
-      // ignore
-    }
-  };
-
   useEffect(() => {
     fetchReductions();
-    fetchLockStatus();
   }, [period, statusFilter]);
-
-  const handleToggleLock = async () => {
-    setIsTogglingLock(true);
-    setLockFeedback(null);
-    try {
-      const res = await api.post('/reductions/toggle-lock');
-      if (res.data.success) {
-        const newLocked = Boolean(res.data.data.is_locked);
-        setIsLocked(newLocked);
-        setLockFeedback({
-          type: 'success',
-          msg: newLocked
-            ? 'Reductions Locked: Students can no longer submit reduction applications.'
-            : 'Reductions Unlocked: Students can now submit reduction applications.'
-        });
-        setTimeout(() => setLockFeedback(null), 5000);
-      }
-    } catch (err) {
-      setLockFeedback({
-        type: 'error',
-        msg: err.response?.data?.error || 'Failed to toggle reduction lock.'
-      });
-    } finally {
-      setIsTogglingLock(false);
-    }
-  };
 
   const handleAdminDecision = async (e) => {
     e.preventDefault();
@@ -161,31 +118,6 @@ export default function AdminReductions() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {/* Lock / Unlock Toggle Button */}
-          <button
-            type="button"
-            onClick={handleToggleLock}
-            disabled={isTogglingLock}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all border shadow-xs cursor-pointer ${
-              isLocked
-                ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-300 dark:border-rose-800 hover:bg-rose-100 dark:hover:bg-rose-900/40'
-                : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/40'
-            }`}
-            title={isLocked ? 'Applications are LOCKED: Click to Unlock' : 'Applications are OPEN: Click to Lock'}
-          >
-            {isLocked ? (
-              <>
-                <Lock className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
-                <span>Locked (Click to Unlock)</span>
-              </>
-            ) : (
-              <>
-                <Unlock className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                <span>Open (Click to Lock)</span>
-              </>
-            )}
-          </button>
-
           <input
             type="text"
             value={period}
@@ -205,21 +137,6 @@ export default function AdminReductions() {
           </select>
         </div>
       </div>
-
-      {lockFeedback && (
-        <div
-          className={`p-3.5 rounded-2xl text-xs font-semibold flex items-center justify-between ${
-            lockFeedback.type === 'success'
-              ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
-              : 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
-          }`}
-        >
-          <span>{lockFeedback.msg}</span>
-          <button onClick={() => setLockFeedback(null)} className="text-xs opacity-70 hover:opacity-100">
-            &times;
-          </button>
-        </div>
-      )}
 
       <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
         <div className="overflow-x-auto">

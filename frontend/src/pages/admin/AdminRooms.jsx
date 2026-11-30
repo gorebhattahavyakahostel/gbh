@@ -2,13 +2,22 @@ import React, { useEffect, useState } from 'react';
 import { 
   Building2, User, Phone, Mail, CheckCircle2, Shield, 
   Users, IndianRupee, Calendar, Edit3, X, ArrowRight, 
-  AlertCircle, Check, DollarSign, Calculator, ChevronRight
+  AlertCircle, Check, DollarSign, Calculator, ChevronRight, Plus, Loader2
 } from 'lucide-react';
 import api from '../../api/client';
 
 export default function AdminRooms() {
   const [rooms, setRooms] = useState([]);
   const [loading, setLoading] = useState(true);
+
+  // Add Room Modal State
+  const [showAddRoom, setShowAddRoom] = useState(false);
+  const [newRoomNumber, setNewRoomNumber] = useState('');
+  const [newFloor, setNewFloor] = useState('');
+  const [newMonthlyRent, setNewMonthlyRent] = useState('1200');
+  const [addRoomError, setAddRoomError] = useState('');
+  const [addRoomSuccess, setAddRoomSuccess] = useState('');
+  const [isAddingRoom, setIsAddingRoom] = useState(false);
 
   // Edit Representative Modal State
   const [editRoom, setEditRoom] = useState(null);
@@ -17,6 +26,9 @@ export default function AdminRooms() {
   const [repMobile, setRepMobile] = useState('');
   const [repError, setRepError] = useState('');
   const [repSuccess, setRepSuccess] = useState('');
+  const [roomResidents, setRoomResidents] = useState([]);
+  const [loadingResidents, setLoadingResidents] = useState(false);
+  const [selectedResidentId, setSelectedResidentId] = useState('');
 
   // Room Details & Student Billing Modal State
   const [selectedRoomNumber, setSelectedRoomNumber] = useState(null);
@@ -122,6 +134,77 @@ export default function AdminRooms() {
     }
   };
 
+  const openEditRepModal = async (r) => {
+    setEditRoom(r);
+    setRepName(r.representative?.name || '');
+    setRepEmail(r.representative?.email || '');
+    setRepMobile(r.representative?.mobile || '');
+    setRepError('');
+    setRepSuccess('');
+    setSelectedResidentId('');
+    setLoadingResidents(true);
+    try {
+      const res = await api.get(`/rooms/${r.room_number}/residents`);
+      if (res.data.success) {
+        setRoomResidents(res.data.data);
+      }
+    } catch (e) {
+      setRoomResidents([]);
+    } finally {
+      setLoadingResidents(false);
+    }
+  };
+
+  const handleResidentSelect = (studentId) => {
+    setSelectedResidentId(studentId);
+    if (!studentId) return;
+    const st = roomResidents.find((s) => s.student_id === studentId);
+    if (st) {
+      setRepName(st.name || '');
+      setRepEmail(st.email || '');
+      setRepMobile(st.mobile || '');
+    }
+  };
+
+  const handleAddRoom = async (e) => {
+    e.preventDefault();
+    setAddRoomError('');
+    setAddRoomSuccess('');
+    setIsAddingRoom(true);
+
+    try {
+      const roomNum = parseInt(newRoomNumber);
+      if (isNaN(roomNum) || roomNum <= 0) {
+        setAddRoomError('Please provide a valid room number.');
+        setIsAddingRoom(false);
+        return;
+      }
+      const floorNum = newFloor !== '' ? parseInt(newFloor) : Math.floor(roomNum / 100);
+      const rentNum = parseFloat(newMonthlyRent) || 1200;
+
+      const res = await api.post('/rooms', {
+        room_number: roomNum,
+        floor: floorNum,
+        monthly_rent: rentNum
+      });
+      if (res.data.success) {
+        setAddRoomSuccess(res.data.message || `Room ${roomNum} added successfully.`);
+        await fetchRooms();
+        setTimeout(() => {
+          setShowAddRoom(false);
+          setNewRoomNumber('');
+          setNewFloor('');
+          setNewMonthlyRent('1200');
+          setAddRoomSuccess('');
+        }, 1200);
+      }
+    } catch (err) {
+      setAddRoomError(err.response?.data?.error || 'Failed to add room.');
+    } finally {
+      setIsAddingRoom(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-[400px]">
@@ -137,16 +220,25 @@ export default function AdminRooms() {
         <div>
           <h1 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
             <Building2 className="w-5 h-5 text-blue-600" />
-            Mess Rooms & Rent Configuration (19 Rooms)
+            Mess Rooms & Rent Configuration ({rooms.length} Rooms)
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Default room rent is <strong className="text-slate-700 dark:text-slate-200">₹1,200/month</strong> (₹2,000 for Room 301). Click any room card to inspect residing students and automated expense-split bills.
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <span className="text-xs font-semibold px-3 py-1 rounded-full bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
-            Click Card to View Residents & Bills
-          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setAddRoomError('');
+              setAddRoomSuccess('');
+              setShowAddRoom(true);
+            }}
+            className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Add Room</span>
+          </button>
         </div>
       </div>
 
@@ -240,14 +332,9 @@ export default function AdminRooms() {
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    setEditRoom(r);
-                    setRepName(r.representative?.name || '');
-                    setRepEmail(r.representative?.email || '');
-                    setRepMobile(r.representative?.mobile || '');
-                    setRepError('');
-                    setRepSuccess('');
+                    openEditRepModal(r);
                   }}
-                  className="py-1.5 px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold transition-colors flex items-center gap-1"
+                  className="py-1.5 px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer"
                   title="Edit Representative"
                 >
                   <Edit3 className="w-3.5 h-3.5" />
@@ -573,6 +660,35 @@ export default function AdminRooms() {
 
             <form onSubmit={handleUpdateRep} className="space-y-3 text-xs">
               <div>
+                <label className="block text-slate-500 font-semibold mb-1">
+                  Select Representative from Room {editRoom.room_number} Residents
+                </label>
+                {loadingResidents ? (
+                  <div className="flex items-center gap-2 py-2 text-xs text-slate-500">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600" />
+                    <span>Loading residing students...</span>
+                  </div>
+                ) : (
+                  <select
+                    value={selectedResidentId}
+                    onChange={(e) => handleResidentSelect(e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-xl font-medium"
+                  >
+                    <option value="">-- Choose a student residing in Room {editRoom.room_number} --</option>
+                    {roomResidents.map((st) => (
+                      <option key={st.student_id} value={st.student_id}>
+                        {st.name} ({st.student_id}) — {st.email || st.mobile}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {roomResidents.length === 0 && !loadingResidents && (
+                  <p className="text-[11px] text-amber-600 dark:text-amber-400 mt-1">
+                    No active students currently reside in Room {editRoom.room_number}. You can enter details manually below.
+                  </p>
+                )}
+              </div>
+              <div>
                 <label className="block text-slate-500 font-semibold mb-1">Representative Name</label>
                 <input
                   type="text"
@@ -618,6 +734,107 @@ export default function AdminRooms() {
                   className="px-4 py-2 bg-blue-600 text-white font-semibold rounded-xl"
                 >
                   Save Representative
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Add Room Modal */}
+      {showAddRoom && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 max-w-md w-full border border-slate-200 dark:border-slate-800 shadow-xl space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <Building2 className="w-5 h-5 text-blue-600" />
+                Add New Mess Room
+              </h3>
+              <button
+                onClick={() => setShowAddRoom(false)}
+                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {addRoomError && <div className="p-3 bg-rose-50 text-rose-600 text-xs rounded-xl">{addRoomError}</div>}
+            {addRoomSuccess && <div className="p-3 bg-emerald-50 text-emerald-600 text-xs rounded-xl">{addRoomSuccess}</div>}
+
+            <form onSubmit={handleAddRoom} className="space-y-3 text-xs">
+              <div>
+                <label className="block text-slate-500 font-semibold mb-1">Room Number</label>
+                <input
+                  type="number"
+                  required
+                  min="101"
+                  value={newRoomNumber}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setNewRoomNumber(val);
+                    if (val && !newFloor) {
+                      setNewFloor(String(Math.floor(parseInt(val) / 100)));
+                    }
+                  }}
+                  placeholder="e.g. 207 or 302"
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-xl"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-500 font-semibold mb-1">Floor</label>
+                  <input
+                    type="number"
+                    value={newFloor}
+                    onChange={(e) => setNewFloor(e.target.value)}
+                    placeholder="e.g. 2"
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-500 font-semibold mb-1">Monthly Rent (₹)</label>
+                  <input
+                    type="number"
+                    required
+                    min="0"
+                    step="100"
+                    value={newMonthlyRent}
+                    onChange={(e) => setNewMonthlyRent(e.target.value)}
+                    placeholder="1200"
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-xl"
+                  />
+                </div>
+              </div>
+
+              <p className="text-[11px] text-slate-400">
+                A default mess representative account (<code>rep{newRoomNumber || 'XXX'}@gbh.local</code>) will automatically be provisioned for mess rotations.
+              </p>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAddRoom(false)}
+                  className="px-4 py-2 text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isAddingRoom}
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  {isAddingRoom ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Creating...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Create Room</span>
+                    </>
+                  )}
                 </button>
               </div>
             </form>
