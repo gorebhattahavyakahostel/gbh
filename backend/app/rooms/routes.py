@@ -298,7 +298,7 @@ def add_room():
         monthly_rent = default_rent
 
     now_utc = datetime.now(timezone.utc)
-    rep_email = f"rep{room_number}@gbh.local"
+    rep_email = f"messroom{room_number}@ghb.com"
     new_room = {
         "room_number": room_number,
         "floor": floor,
@@ -319,11 +319,11 @@ def add_room():
     if not mongo.db.users.find_one({"role": "mess_representative", "assigned_room": room_number}):
         mongo.db.users.insert_one({
             "email": rep_email,
-            "password_hash": hash_password(f"MessRep@{room_number}"),
+            "password_hash": hash_password(f"MessRep@{room_number}!"),
             "role": "mess_representative",
             "name": f"Room {room_number} Representative",
             "assigned_room": room_number,
-            "is_active": True,
+            "is_active": False,
             "email_verified": True,
             "created_at": now_utc,
             "updated_at": now_utc

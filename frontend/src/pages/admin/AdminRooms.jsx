@@ -808,7 +808,7 @@ export default function AdminRooms() {
               </div>
 
               <p className="text-[11px] text-slate-400">
-                A default mess representative account (<code>rep{newRoomNumber || 'XXX'}@gbh.local</code>) will automatically be provisioned for mess rotations.
+                A default mess representative account (<code>messroom{newRoomNumber || 'XXX'}@ghb.com</code>) will automatically be provisioned for mess rotations.
               </p>
 
               <div className="flex justify-end gap-2 pt-2">

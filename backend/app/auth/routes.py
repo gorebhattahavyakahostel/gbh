@@ -51,6 +51,14 @@ def login():
 
     user = mongo.db.users.find_one({"email": email})
     if not user:
+        # Check alias format e.g. messroom206@ghb.com, messroom206@gbh.com, rep206@gbh.local
+        import re
+        m = re.match(r"^(?:messroom|rep)(\d+)@(ghb\.com|gbh\.com|gbh\.local)$", email)
+        if m:
+            room_no = int(m.group(1))
+            user = mongo.db.users.find_one({"role": "mess_representative", "assigned_room": room_no})
+
+    if not user:
         record_rate_limit_attempt(rate_key)
         return error_response("Invalid email or password.", 401)
 
@@ -72,15 +80,6 @@ def login():
             update_data["lockout_until"] = now_utc + timedelta(minutes=Config.LOGIN_LOCKOUT_MINUTES)
         mongo.db.users.update_one({"_id": user["_id"]}, {"$set": update_data})
         return error_response("Invalid email or password.", 401)
-
-    if not user.get("is_active", True):
-        return error_response("This account has been deactivated. Contact administration.", 403)
-
-    # Success: reset lockout
-    reset_rate_limit(rate_key)
-    mongo.db.users.update_one({"_id": user["_id"]}, {
-        "$set": {"failed_login_attempts": 0, "lockout_until": None, "last_login_at": now_utc}
-    })
 
     role = user["role"]
     assigned_room = user.get("assigned_room")
@@ -107,6 +106,19 @@ def login():
                 f"Access Denied: Mess Room {assigned_room} is not currently active. Only the representative of the active mess room (Room {active_room_number}) can log in.",
                 403
             )
+        # Ensure active mess room representative user record is active
+        if not user.get("is_active"):
+            mongo.db.users.update_one({"_id": user["_id"]}, {"$set": {"is_active": True}})
+            user["is_active"] = True
+    else:
+        if not user.get("is_active", True):
+            return error_response("This account has been deactivated. Contact administration.", 403)
+
+    # Success: reset lockout
+    reset_rate_limit(rate_key)
+    mongo.db.users.update_one({"_id": user["_id"]}, {
+        "$set": {"failed_login_attempts": 0, "lockout_until": None, "last_login_at": now_utc}
+    })
 
     token_payload = {
         "sub": str(user["_id"]),

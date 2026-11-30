@@ -98,7 +98,7 @@ export default function Login() {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="name@gbh.local"
+                placeholder="messroom206@ghb.com"
                 className="w-full pl-11 pr-4 py-2.5 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition-colors"
               />
             </div>
@@ -154,7 +154,7 @@ export default function Login() {
             </button>
             <button
               type="button"
-              onClick={() => setPreset('rep206@gbh.local', 'MessRep@206!')}
+              onClick={() => setPreset('messroom206@ghb.com', 'MessRep@206!')}
               className="px-2 py-1.5 text-xs font-medium rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950 dark:hover:bg-emerald-900 text-emerald-800 dark:text-emerald-300"
             >
               Mess Rep (206)
