@@ -317,6 +317,14 @@ def edit_expense(expense_id):
     if not expense:
         return error_response("Expense record not found.", 404)
 
+    # Portal lock check: mess rep cannot edit expenses while locked
+    cfg = mongo.db.settings.find_one({"key": "system_config"})
+    if cfg and cfg.get("reductions_locked", False) and user["role"] == "mess_representative":
+        return error_response(
+            "Portal is currently locked by administration. Mess room representatives cannot edit expenses while locked (Read-Only mode).",
+            403
+        )
+
     # Mess rep cannot edit expenses from another room
     if user["role"] == "mess_representative" and int(expense["room_number"]) != int(user["assigned_room"]):
         return error_response("Unauthorized to modify expenses of another room.", 403)
@@ -400,6 +408,14 @@ def delete_expense(expense_id):
     expense = mongo.db.monthly_expenses.find_one({"_id": obj_id})
     if not expense:
         return error_response("Expense record not found.", 404)
+
+    # Portal lock check: mess rep cannot delete expenses while locked
+    cfg = mongo.db.settings.find_one({"key": "system_config"})
+    if cfg and cfg.get("reductions_locked", False) and user["role"] == "mess_representative":
+        return error_response(
+            "Portal is currently locked by administration. Mess room representatives cannot delete expenses while locked (Read-Only mode).",
+            403
+        )
 
     if user["role"] == "mess_representative" and int(expense["room_number"]) != int(user["assigned_room"]):
         return error_response("Unauthorized to delete expenses of another room.", 403)

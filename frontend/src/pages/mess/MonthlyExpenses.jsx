@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { Receipt, Plus, Download, Edit, Trash2, AlertCircle, CheckCircle2, FileText, Lock } from 'lucide-react';
 import api from '../../api/client';
+import { useAuth } from '../../context/AuthContext';
 import { formatDate } from '../../utils/date';
 
 export default function MonthlyExpenses() {
+  const { user } = useAuth();
   const [expenses, setExpenses] = useState([]);
   const [summary, setSummary] = useState(null);
   const [categories, setCategories] = useState([]);
@@ -184,7 +186,7 @@ export default function MonthlyExpenses() {
       {isLocked && (
         <div className="p-4 bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-800 rounded-2xl text-xs font-semibold text-rose-700 dark:text-rose-300 flex items-center gap-2.5 shadow-xs">
           <Lock className="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400" />
-          <span>Expense Entry Locked: Administration has locked the portal for the active period. New expenses cannot be recorded.</span>
+          <span>Portal Locked by Administration (Read-Only Mode): Mess room operations are locked. New expenses cannot be recorded, and existing expenses cannot be edited or deleted.</span>
         </div>
       )}
 
@@ -256,22 +258,28 @@ export default function MonthlyExpenses() {
                       <Receipt className="w-4 h-4 inline" />
                     </button>
                     <button
+                      disabled={isLocked && user?.role === 'mess_representative'}
                       onClick={() => {
+                        if (isLocked && user?.role === 'mess_representative') return;
                         setEditExpense(e);
                         setEditDesc(e.description);
                         setEditAmount(e.amount);
                         setEditReason('');
                         setError('');
                       }}
-                      className="text-slate-500 hover:text-blue-600 p-1 rounded-lg"
-                      title="Edit"
+                      className="text-slate-500 hover:text-blue-600 disabled:opacity-40 disabled:cursor-not-allowed p-1 rounded-lg"
+                      title={isLocked && user?.role === 'mess_representative' ? 'Portal locked by admin (Read-Only)' : 'Edit Expense'}
                     >
                       <Edit className="w-4 h-4 inline" />
                     </button>
                     <button
-                      onClick={() => handleDeleteExpense(e.id)}
-                      className="text-slate-500 hover:text-rose-600 p-1 rounded-lg"
-                      title="Delete"
+                      disabled={isLocked && user?.role === 'mess_representative'}
+                      onClick={() => {
+                        if (isLocked && user?.role === 'mess_representative') return;
+                        handleDeleteExpense(e.id);
+                      }}
+                      className="text-slate-500 hover:text-rose-600 disabled:opacity-40 disabled:cursor-not-allowed p-1 rounded-lg"
+                      title={isLocked && user?.role === 'mess_representative' ? 'Portal locked by admin (Read-Only)' : 'Delete Expense'}
                     >
                       <Trash2 className="w-4 h-4 inline" />
                     </button>

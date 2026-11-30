@@ -463,12 +463,27 @@ def delete_student(student_id):
     data = request.get_json(silent=True) or {}
     reason = data.get("reason", "Administrative deletion by Warden")
 
+    # If this student is also a student admin, cascade remove the admin account
+    linked_admin = mongo.db.users.find_one({
+        "role": "admin",
+        "is_student_admin": True,
+        "$or": [{"student_id": student_id}, {"original_email": email}]
+    })
+    if linked_admin:
+        student_admin_count = mongo.db.users.count_documents({"role": "admin", "is_student_admin": True})
+        if student_admin_count <= 1:
+            return error_response(
+                "Cannot delete student: This student is the only active student administrator. At least one student administrator must remain active.",
+                400
+            )
+        mongo.db.users.delete_one({"_id": linked_admin["_id"]})
+
     # 1. Delete student profile
     mongo.db.students.delete_one({"student_id": student_id})
 
-    # 2. Delete associated login account
+    # 2. Delete associated student user login account
     if email:
-        mongo.db.users.delete_one({"email": email})
+        mongo.db.users.delete_one({"email": email, "role": "student"})
 
     # 3. Clean up OTPs and pending reductions
     mongo.db.otp_verifications.delete_many({"student_id": student_id})

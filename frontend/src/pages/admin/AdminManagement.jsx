@@ -93,6 +93,10 @@ export default function AdminManagement() {
     return clean ? `${clean}@ghb.admin` : 'username@ghb.admin';
   }, [source, selectedStudent, otherName]);
 
+  const studentAdminCount = useMemo(() => {
+    return admins.filter(a => a.is_student_admin).length;
+  }, [admins]);
+
   const generateRandomPassword = () => {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%';
     let pwd = 'Admin@';
@@ -362,9 +366,15 @@ export default function AdminManagement() {
 
                       <td className="py-3.5 px-4 text-right">
                         {isMaster ? (
-                          <span className="text-[11px] text-slate-400 italic">Protected Master</span>
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-500">
+                            Permanent Master
+                          </span>
                         ) : isCurrent ? (
                           <span className="text-[11px] text-slate-400 italic">Active Session</span>
+                        ) : (adm.is_student_admin && studentAdminCount <= 1) ? (
+                          <span className="text-[11px] text-amber-600 dark:text-amber-400 font-medium" title="At least one student administrator must remain active">
+                            Min 1 Required
+                          </span>
                         ) : (
                           <button
                             type="button"

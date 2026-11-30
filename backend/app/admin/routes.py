@@ -178,17 +178,45 @@ def delete_user(user_id):
     if str(user["_id"]) == str(g.current_user["id"]) or user.get("email") == g.current_user["email"]:
         return error_response("You cannot delete your own administrator account.", 400)
 
+    # Protect primary master administrator
+    if user.get("email") == "admin@gbh.local":
+        return error_response("The primary system administrator account (admin@gbh.local) is permanent and cannot be deleted.", 400)
+
+    # Protect minimum student administrator constraint if deleting an admin
+    if user.get("role") == "admin" and user.get("is_student_admin"):
+        student_admin_count = mongo.db.users.count_documents({"role": "admin", "is_student_admin": True})
+        if student_admin_count <= 1:
+            return error_response(
+                "Cannot delete administrator: At least one student administrator account must remain active in the system.",
+                400
+            )
+
     email = user.get("email", "").lower()
     data = request.get_json(silent=True) or {}
     reason = data.get("reason", "Account deleted by Administrator")
 
-    # If student role, remove associated student record too
+    # If student role, remove associated student record and linked admin account
     if user.get("role") == "student":
         student = mongo.db.students.find_one({"email": email})
         if student:
+            s_id = student.get("student_id")
+            linked_admin = mongo.db.users.find_one({
+                "role": "admin",
+                "is_student_admin": True,
+                "$or": [{"student_id": s_id}, {"original_email": email}]
+            })
+            if linked_admin:
+                student_admin_count = mongo.db.users.count_documents({"role": "admin", "is_student_admin": True})
+                if student_admin_count <= 1:
+                    return error_response(
+                        "Cannot delete user: This student is the only registered student administrator. At least one student administrator must remain active.",
+                        400
+                    )
+                mongo.db.users.delete_one({"_id": linked_admin["_id"]})
+
             mongo.db.students.delete_one({"_id": student["_id"]})
-            mongo.db.reductions.delete_many({"student_id": student.get("student_id"), "status": "pending"})
-            mongo.db.otp_verifications.delete_many({"student_id": student.get("student_id")})
+            mongo.db.reductions.delete_many({"student_id": s_id, "status": "pending"})
+            mongo.db.otp_verifications.delete_many({"student_id": s_id})
 
     # Delete user record
     mongo.db.users.delete_one({"_id": user["_id"]})
@@ -382,7 +410,16 @@ def delete_admin(admin_id):
 
     # Protect primary master administrator
     if user.get("email") == "admin@gbh.local":
-        return error_response("The primary system administrator account cannot be deleted.", 400)
+        return error_response("The primary system administrator account (admin@gbh.local) is permanent and cannot be deleted.", 400)
+
+    # Protect minimum student administrator constraint: at least one student admin must remain
+    if user.get("is_student_admin"):
+        student_admin_count = mongo.db.users.count_documents({"role": "admin", "is_student_admin": True})
+        if student_admin_count <= 1:
+            return error_response(
+                "Cannot delete administrator: At least one student administrator account must remain active in the system.",
+                400
+            )
 
     mongo.db.users.delete_one({"_id": user["_id"]})
 

@@ -433,7 +433,7 @@ export default function AdminStudents() {
             <p className="text-xs text-slate-600 dark:text-slate-300">
               Are you sure you want to permanently delete student{' '}
               <strong className="text-slate-900 dark:text-white">{deleteTarget.name} ({deleteTarget.student_id})</strong>?
-              This will remove their resident record, associated user login credentials ({deleteTarget.email}), and any pending reductions.
+              This will remove their resident record, associated user login credentials ({deleteTarget.email}), and any pending reductions. If this student holds an administrator account, their administrator privileges will also be automatically removed.
             </p>
 
             <form onSubmit={handleDeleteStudent} className="space-y-3 text-xs">

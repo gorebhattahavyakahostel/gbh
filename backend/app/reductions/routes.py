@@ -259,6 +259,14 @@ def decide_reduction(request_id):
     if action not in ["approved", "rejected"]:
         return error_response("Action must be 'approved' or 'rejected'.", 400)
 
+    # Check portal lock: mess representatives strictly cannot decide reductions while locked
+    cfg = mongo.db.settings.find_one({"key": "system_config"})
+    if cfg and cfg.get("reductions_locked", False) and user["role"] == "mess_representative":
+        return error_response(
+            "Portal is currently locked by administration. Mess room representatives cannot approve or reject reductions while locked (Read-Only mode).",
+            403
+        )
+
     # Admin override requires mandatory remarks
     if user["role"] == "admin" and not remarks:
         return error_response("Administrative override requires mandatory remarks.", 400)
