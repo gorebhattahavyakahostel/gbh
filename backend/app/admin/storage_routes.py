@@ -18,7 +18,8 @@ from app.common.response import success_response, error_response
 from app.common.auth_middleware import jwt_required, roles_required
 from app.common.security import generate_otp, hash_otp, verify_otp_hash
 from app.audit.service import log_audit_event
-from app.notifications.service import send_email, get_base_email_template, create_in_app_notification
+from app.reports.generator import _t
+from app.notifications.service import send_email, get_base_email_template, esc
 
 storage_bp = Blueprint("storage", __name__)
 
@@ -165,6 +166,10 @@ def export_database_excel():
             ws.append(clean_row)
             for col_idx in range(1, len(clean_row) + 1):
                 c = ws.cell(row=r_idx, column=col_idx)
+                if c.data_type == "f":
+                    # openpyxl stores any string starting with "=" as a formula; user-entered
+                    # text (names, descriptions) must never execute in the admin's spreadsheet.
+                    c.data_type = "s"
                 c.font = data_font
                 c.border = cell_border
                 c.alignment = Alignment(vertical="center")
@@ -401,10 +406,10 @@ def export_database_pdf():
     ]]
     for u in mongo.db.users.find({}, {"password_hash": 0}).sort("role", 1).limit(40):
         user_table.append([
-            Paragraph((u.get("name") or "User")[:22], styles['ArchiveCellBold']),
-            Paragraph(u.get("email", ""), styles['ArchiveCell']),
-            Paragraph(u.get("original_email", "") or u.get("email", ""), styles['ArchiveCell']),
-            Paragraph(u.get("role", "").upper(), styles['ArchiveCellCenter']),
+            Paragraph(_t(u.get("name") or "User", 22), styles['ArchiveCellBold']),
+            Paragraph(_t(u.get("email", "")), styles['ArchiveCell']),
+            Paragraph(_t(u.get("original_email", "") or u.get("email", "")), styles['ArchiveCell']),
+            Paragraph(_t(u.get("role", "")).upper(), styles['ArchiveCellCenter']),
             Paragraph("ACTIVE" if u.get("is_active", True) else "INACTIVE", styles['ArchiveCellCenter'])
         ])
     t_users = Table(user_table, colWidths=[110, 140, 163, 60, 50])
@@ -432,12 +437,12 @@ def export_database_pdf():
     ]]
     for s in mongo.db.students.find({}).sort("student_id", 1).limit(40):
         stu_table.append([
-            Paragraph(s.get("student_id", ""), styles['ArchiveCellBold']),
-            Paragraph(s.get("name", "")[:20], styles['ArchiveCell']),
-            Paragraph(s.get("email", ""), styles['ArchiveCell']),
-            Paragraph(str(s.get("hostel_room_number", "")), styles['ArchiveCellCenter']),
+            Paragraph(_t(s.get("student_id", "")), styles['ArchiveCellBold']),
+            Paragraph(_t(s.get("name", ""), 20), styles['ArchiveCell']),
+            Paragraph(_t(s.get("email", "")), styles['ArchiveCell']),
+            Paragraph(_t(s.get("hostel_room_number", "")), styles['ArchiveCellCenter']),
             Paragraph(f"₹ {clean_num(s.get('monthly_rent', 0)):,.0f}", styles['ArchiveCellCenter']),
-            Paragraph(s.get("account_status", "").upper(), styles['ArchiveCellCenter'])
+            Paragraph(_t(s.get("account_status", "")).upper(), styles['ArchiveCellCenter'])
         ])
     t_stu = Table(stu_table, colWidths=[75, 115, 178, 45, 55, 55])
     t_stu.setStyle(TableStyle([
@@ -463,10 +468,10 @@ def export_database_pdf():
     ]]
     for exp in mongo.db.monthly_expenses.find({}).sort("expense_date", -1).limit(35):
         exp_table.append([
-            Paragraph(exp.get("expense_date", ""), styles['ArchiveCellCenter']),
-            Paragraph(f"R-{exp.get('room_number', '')}", styles['ArchiveCellCenter']),
-            Paragraph(exp.get("category", "")[:18], styles['ArchiveCellBold']),
-            Paragraph((exp.get("description") or "—")[:35], styles['ArchiveCell']),
+            Paragraph(_t(exp.get("expense_date", "")), styles['ArchiveCellCenter']),
+            Paragraph(f"R-{_t(exp.get('room_number', ''))}", styles['ArchiveCellCenter']),
+            Paragraph(_t(exp.get("category", ""), 18), styles['ArchiveCellBold']),
+            Paragraph(_t(exp.get("description") or "—", 35), styles['ArchiveCell']),
             Paragraph(f"₹ {clean_num(exp.get('amount', 0)):,.2f}", styles['ArchiveCellCenter'])
         ])
     t_exp = Table(exp_table, colWidths=[65, 45, 100, 213, 100])
@@ -494,9 +499,9 @@ def export_database_pdf():
         t_str = str(a.get("timestamp", ""))[:19]
         aud_table.append([
             Paragraph(t_str, styles['ArchiveCell']),
-            Paragraph(a.get("actor", "")[:25], styles['ArchiveCellBold']),
-            Paragraph(a.get("action", "")[:28], styles['ArchiveCell']),
-            Paragraph(str(a.get("target_id", ""))[:20], styles['ArchiveCell'])
+            Paragraph(_t(a.get("actor", ""), 25), styles['ArchiveCellBold']),
+            Paragraph(_t(a.get("action", ""), 28), styles['ArchiveCell']),
+            Paragraph(_t(a.get("target_id", ""), 20), styles['ArchiveCell'])
         ])
     t_aud = Table(aud_table, colWidths=[110, 140, 163, 110])
     t_aud.setStyle(TableStyle([
@@ -566,6 +571,11 @@ def dispatch_purge_otp():
     target_email = db_user.get("original_email") or db_user.get("email")
     if not target_email or "@ghb.admin" in target_email or "@gbh.admin" in target_email:
         target_email = Config.ADMIN_EMAIL
+    if not target_email:
+        return error_response(
+            "No personal e-mail is on record for this administrator and ADMIN_EMAIL is not configured, "
+            "so the purge authorization code cannot be delivered.", 400
+        )
 
     session_id = str(uuid.uuid4())
     otp = generate_otp(6)
@@ -588,7 +598,7 @@ def dispatch_purge_otp():
 
     admin_name = db_user.get("name", "Administrator")
     html_content = f"""
-    <p>Dear {admin_name},</p>
+    <p>Dear {esc(admin_name)},</p>
     <div style="background-color: #fee2e2; border-left: 4px solid #dc2626; padding: 12px; margin: 15px 0;">
       <strong style="color: #991b1b;">CRITICAL ACTION: SYSTEM DATA PURGE REQUEST</strong>
       <p style="margin: 5px 0 0; color: #7f1d1d; font-size: 13px;">
@@ -600,8 +610,10 @@ def dispatch_purge_otp():
     <p>This authorization code is valid for <strong>{Config.OTP_EXPIRY_MINUTES} minutes</strong>.</p>
     <p>If you did not initiate this system purge, change your administrator credentials immediately.</p>
     """
+    # The code is the second factor protecting a full data wipe: it must travel by e-mail only.
+    # Copying it into the requester's in-app notifications let anyone holding the admin
+    # session read it and schedule the purge.
     send_email(target_email, "CRITICAL: GBH System Data Purge Authorization OTP", get_base_email_template("Data Purge Authorization", html_content))
-    create_in_app_notification(user["email"], "admin", "System Data Purge OTP", f"Your system purge OTP is {otp}", "security")
 
     masked = target_email
     if "@" in target_email:
@@ -635,6 +647,7 @@ def schedule_system_purge():
     verification = mongo.db.otp_verifications.find_one({
         "session_id": session_id,
         "purpose": "system_data_purge",
+        "admin_email": g.current_user["email"],
         "is_verified": False,
         "expires_at": {"$gt": now_utc}
     })

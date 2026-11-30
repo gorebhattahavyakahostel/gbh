@@ -1,3 +1,4 @@
+import re
 from flask import Blueprint, request, g
 from datetime import datetime, timezone
 from bson import ObjectId
@@ -85,8 +86,8 @@ def submit_feedback():
 
     student_name = student.get("name") if student else user.get("name", "Student Resident")
     student_roll = student.get("student_id") if student else (user.get("student_id") or "N/A")
-    student_room = student.get("room_number") if student else (user.get("assigned_room") or "N/A")
-    student_phone = student.get("phone") if student else (user.get("phone") or "N/A")
+    student_room = student.get("hostel_room_number") if student else (user.get("assigned_room") or "N/A")
+    student_phone = student.get("mobile") if student else (user.get("phone") or "N/A")
     student_email = user.get("email")
 
     now_utc = datetime.now(timezone.utc)
@@ -181,13 +182,15 @@ def get_all_feedback_for_admin():
     if status and status != "all":
         query["status"] = status
     if search:
+        # Literal match: raw input such as "(" was an invalid regex (HTTP 500)
+        pattern = re.escape(search)
         query["$or"] = [
-            {"student_name": {"$regex": search, "$options": "i"}},
-            {"student_id": {"$regex": search, "$options": "i"}},
-            {"room_number": {"$regex": search, "$options": "i"}},
-            {"email": {"$regex": search, "$options": "i"}},
-            {"subject": {"$regex": search, "$options": "i"}},
-            {"message": {"$regex": search, "$options": "i"}}
+            {"student_name": {"$regex": pattern, "$options": "i"}},
+            {"student_id": {"$regex": pattern, "$options": "i"}},
+            {"room_number": {"$regex": pattern, "$options": "i"}},
+            {"email": {"$regex": pattern, "$options": "i"}},
+            {"subject": {"$regex": pattern, "$options": "i"}},
+            {"message": {"$regex": pattern, "$options": "i"}}
         ]
 
     reports = list(mongo.db.feedback_reports.find(query).sort("created_at", -1))
@@ -248,7 +251,7 @@ def update_feedback_status(report_id):
     # Notify student if admin provided reply or resolved
     try:
         if report.get("email"):
-            msg_content = f"Your report '{report.get('subject')}' is now marked as {new_status}."
+            msg_content = f"Your report '{report.get('subject')}' is now marked as {new_status or report.get('status', 'pending')}."
             if admin_reply:
                 msg_content += f" Admin response: {admin_reply}"
             create_in_app_notification(

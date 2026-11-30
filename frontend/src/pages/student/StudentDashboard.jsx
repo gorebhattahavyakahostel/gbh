@@ -88,7 +88,7 @@ export default function StudentDashboard() {
               onChange={handlePeriodChange}
               className="bg-blue-800 text-white font-bold rounded-xl px-2.5 py-1 text-xs focus:outline-none cursor-pointer border border-blue-500/50"
             >
-              {(metrics.available_periods || ['2026-11', '2026-10']).map((p) => (
+              {(metrics.available_periods || [metrics.active_billing_period]).map((p) => (
                 <option key={p} value={p}>
                   {formatMonthYear(p)} {p === metrics.active_billing_period ? '(Active)' : ''}
                 </option>

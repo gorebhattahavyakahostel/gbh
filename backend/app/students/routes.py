@@ -89,7 +89,7 @@ def get_student_dashboard():
 
     # Fetch available periods for student dropdown
     student_periods = mongo.db.reductions.distinct("billing_period", {"student_id": student_id})
-    all_periods = sorted(list(set(student_periods + [active_period, "2026-11", "2026-10"])), reverse=True)
+    all_periods = sorted(list(set([p for p in student_periods if p] + [active_period])), reverse=True)
 
     # Recent reductions for the selected period (fallback to all recent if empty)
     period_reductions = list(mongo.db.reductions.find({
@@ -187,7 +187,7 @@ def create_student():
     mobile = data.get("mobile", "").strip()
     hostel_room_number = data.get("hostel_room_number")
     joining_date = data.get("joining_date", "").strip() or get_now_local().strftime("%Y-%m-%d")
-    monthly_rent = data.get("monthly_rent") or "3500.00"
+    monthly_rent = data.get("monthly_rent")
 
     if not all([name, email, mobile, hostel_room_number]):
         return error_response("Full name, email, mobile, and hostel room number are required.", 400)
@@ -207,6 +207,11 @@ def create_student():
     except ValueError:
         return error_response("Invalid joining date. Expected YYYY-MM-DD.", 400)
 
+    if monthly_rent in (None, ""):
+        # Default to the room's rent (Admin-configured, else Rs 1200 / Rs 2000 for Room 301).
+        # A hard-coded 3500 default overrode the room rent in every new student's bill.
+        room = mongo.db.rooms.find_one({"room_number": room_no}) or {}
+        monthly_rent = room.get("monthly_rent") if room.get("monthly_rent") is not None else ("2000.00" if room_no == 301 else "1200.00")
     rent = _parse_rent(monthly_rent)
     if rent is None:
         return error_response("Invalid monthly rent amount.", 400)
@@ -528,6 +533,9 @@ def delete_student(student_id):
         "is_student_admin": True,
         "$or": [{"student_id": student_id}, {"original_email": email}]
     })
+    if linked_admin and str(linked_admin["_id"]) == str(g.current_user["id"]):
+        # Deleting your own student record would silently delete your own admin login
+        return error_response("You cannot delete your own student record while logged in with its administrator account.", 400)
     if linked_admin:
         student_admin_count = mongo.db.users.count_documents({"role": "admin", "is_student_admin": True})
         if student_admin_count <= 1:

@@ -1,14 +1,22 @@
 from flask import Blueprint, request, g, make_response
 from app.common.response import success_response, error_response
 from app.common.auth_middleware import jwt_required, roles_required
-from app.common.timezone import get_current_billing_period
+from app.common.timezone import get_current_billing_period, is_valid_period
 from app.extensions import mongo
 from app.bills.service import calculate_monthly_bill_split
 from app.reports.generator import generate_bill_sheet_pdf, generate_student_monthly_bill_pdf
-from app.notifications.service import send_email, get_base_email_template, create_in_app_notification
+from app.notifications.service import send_email, get_base_email_template, create_in_app_notification, esc
 from app.audit.service import log_audit_event
 
 bills_bp = Blueprint("bills", __name__)
+
+def _requested_period(raw):
+    """The requested 'YYYY-MM' period (active period by default), or None when malformed."""
+    period = (raw or "").strip() or get_current_billing_period()
+    return period if is_valid_period(period) else None
+
+def _invalid_period():
+    return error_response("Invalid billing period. Expected YYYY-MM.", 400)
 
 @bills_bp.route("/periods", methods=["GET"])
 @jwt_required
@@ -51,7 +59,9 @@ def get_monthly_bill_split():
     Get the complete institutional monthly bill split across all students.
     Only accessible by Admin and the active Mess Representative.
     """
-    period = request.args.get("period", "").strip() or get_current_billing_period()
+    period = _requested_period(request.args.get("period"))
+    if not period:
+        return _invalid_period()
     data = calculate_monthly_bill_split(period)
     return success_response(data)
 
@@ -63,7 +73,9 @@ def get_my_bill():
     (or any student if requested by Admin / Mess Rep).
     """
     user = g.current_user
-    period = request.args.get("period", "").strip() or get_current_billing_period()
+    period = _requested_period(request.args.get("period"))
+    if not period:
+        return _invalid_period()
     requested_student_id = request.args.get("student_id", "").strip()
 
     data = calculate_monthly_bill_split(period)
@@ -108,11 +120,16 @@ def get_my_bill():
 
 @bills_bp.route("/export.pdf", methods=["GET"])
 @jwt_required
+@roles_required("admin", "mess_representative")
 def export_bill_sheet_pdf():
     """
-    Generate and download official PDF bill sheet.
+    Generate and download official PDF bill sheet. It lists every resident's dues, so like
+    /bills/split it is limited to Admin and the active Mess Representative (any logged-in
+    student could previously download it).
     """
-    period = request.args.get("period", "").strip() or get_current_billing_period()
+    period = _requested_period(request.args.get("period"))
+    if not period:
+        return _invalid_period()
     data = calculate_monthly_bill_split(period)
     
     pdf_res = generate_bill_sheet_pdf(data)
@@ -139,7 +156,9 @@ def send_monthly_expenses_bills():
         )
 
     data = request.get_json(silent=True) or {}
-    period = data.get("period", "").strip() or get_current_billing_period()
+    period = _requested_period(str(data.get("period") or ""))
+    if not period:
+        return _invalid_period()
 
     bill_split = calculate_monthly_bill_split(period)
     students = bill_split.get("students", [])
@@ -172,7 +191,7 @@ def send_monthly_expenses_bills():
             due_date = payment_rules.get("due_date_formatted", "10th of next month")
 
             html_content = f"""
-            <p>Dear <strong>{student_name}</strong> (ID: {s.get('student_id')}, Room: {s.get('hostel_room_number')}),</p>
+            <p>Dear <strong>{esc(student_name)}</strong> (ID: {esc(s.get('student_id'))}, Room: {esc(s.get('hostel_room_number'))}),</p>
             <p>The monthly hostel mess and room rent bill for <strong>{period}</strong> has been finalized by administration.</p>
             
             <div style="background-color: #f1f5f9; border-left: 4px solid #2563eb; padding: 16px; margin: 20px 0; border-radius: 4px;">

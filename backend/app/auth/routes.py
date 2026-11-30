@@ -433,6 +433,11 @@ def student_forgot_password():
 
         if not target_email or "@ghb.admin" in target_email or "@gbh.admin" in target_email:
             target_email = Config.ADMIN_EMAIL
+        if not target_email:
+            return error_response(
+                "No personal e-mail is on record for this administrator. Ask another administrator to reset the password.",
+                400
+            )
 
         if not check_otp_cooldown(f"admin_reset:{admin_user['_id']}"):
             return otp_cooldown_error()

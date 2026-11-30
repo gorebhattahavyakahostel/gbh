@@ -5,10 +5,13 @@ import {
 } from 'lucide-react';
 import api from '../../api/client';
 import { formatMonthYear } from '../../utils/dateFormat';
+import { currentMonthISO } from '../../utils/date';
 
 export default function AdminBillSplit() {
-  const [period, setPeriod] = useState('2026-11');
-  const [availablePeriods, setAvailablePeriods] = useState(['2026-11']);
+  // Real months from the server (these used to be hard-coded to '2026-11')
+  const [period, setPeriod] = useState(currentMonthISO());
+  const [availablePeriods, setAvailablePeriods] = useState([currentMonthISO()]);
+  const [activePeriod, setActivePeriod] = useState('');
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -20,9 +23,12 @@ export default function AdminBillSplit() {
       try {
         const res = await api.get('/bills/periods');
         if (res.data.success && res.data.data.periods?.length > 0) {
-          setAvailablePeriods(res.data.data.periods);
-          if (res.data.data.active_period) {
-            setPeriod(res.data.data.active_period);
+          const active = res.data.data.active_period;
+          // The active month is selectable even before its first expense is recorded
+          setAvailablePeriods(Array.from(new Set([active, ...res.data.data.periods].filter(Boolean))).sort().reverse());
+          if (active) {
+            setActivePeriod(active);
+            setPeriod(active);
           }
         }
       } catch (e) {
@@ -103,7 +109,7 @@ export default function AdminBillSplit() {
             >
               {availablePeriods.map((p) => (
                 <option key={p} value={p}>
-                  {formatMonthYear(p)} {p === '2026-11' ? '(Active)' : ''}
+                  {formatMonthYear(p)} {p === activePeriod ? '(Active)' : ''}
                 </option>
               ))}
             </select>

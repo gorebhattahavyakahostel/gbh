@@ -3,14 +3,13 @@ import { Users, UserPlus, Search, Edit, Trash2, FileText, CheckCircle2, AlertCir
 import api from '../../api/client';
 import StatusBadge from '../../components/common/StatusBadge';
 
-// joining_date is omitted on purpose: the server defaults it to today's date (IST).
-// It used to be a hidden, hard-coded '2026-11-01' for every new student.
+// joining_date and monthly_rent are omitted on purpose: the server defaults them to today's
+// date (IST) and the room's rent. They used to be hidden, hard-coded '2026-11-01' and '3500.00'.
 const EMPTY_STUDENT = {
   name: '',
   email: '',
   mobile: '',
-  hostel_room_number: '',
-  monthly_rent: '3500.00'
+  hostel_room_number: ''
 };
 
 export default function AdminStudents() {

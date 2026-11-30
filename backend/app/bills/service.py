@@ -1,6 +1,6 @@
 import calendar
 from datetime import datetime
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from app.extensions import mongo
 from app.common.decimal_util import to_decimal
 from app.common.timezone import get_current_billing_period, get_now_local
@@ -69,9 +69,6 @@ def calculate_monthly_bill_split(period: str = None) -> dict:
         {"account_status": {"$ne": "inactive"}}
     ).sort([("hostel_room_number", 1), ("name", 1)]))
 
-    # If no students marked non-inactive, grab all students
-    if not students:
-        students = list(mongo.db.students.find().sort([("hostel_room_number", 1), ("name", 1)]))
 
     # 3. Fetch approved reductions for the period
     reductions = list(mongo.db.reductions.find({
@@ -129,16 +126,19 @@ def calculate_monthly_bill_split(period: str = None) -> dict:
 
     num_students = len(student_records)
 
-    # 5. Calculate Rates (M.P.D and Common Charge)
+    # 5. Calculate Rates (M.P.D and Common Charge) with exact decimal arithmetic
     if total_student_days > 0:
-        mpd = float(round(total_food_cost / Decimal(total_student_days), 4))
+        mpd_dec = total_food_cost / Decimal(total_student_days)
     else:
-        mpd = 0.0
+        mpd_dec = Decimal("0")
 
     if num_students > 0:
-        common_charge = float(round(total_common_cost / Decimal(num_students), 4))
+        common_dec = total_common_cost / Decimal(num_students)
     else:
-        common_charge = 0.0
+        common_dec = Decimal("0")
+
+    mpd = float(mpd_dec.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP))
+    common_charge = float(common_dec.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP))
 
     # 6. Compute each student's bill
     sum_mess_bills = Decimal("0.00")
@@ -147,9 +147,12 @@ def calculate_monthly_bill_split(period: str = None) -> dict:
 
     for rec in student_records:
         days_p = rec["days_present"]
-        food_share = round(days_p * mpd, 2)
-        common_share = round(common_charge, 2)
-        mess_bill = round(food_share + common_charge) # integer rounding as per rule
+        food_dec = Decimal(days_p) * mpd_dec
+        food_share = float(food_dec.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+        common_share = float(common_dec.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+        # Whole-rupee rounding, half up. Python's round() rounds halves to even, so bills
+        # ending in .50 went down or up depending on the rupee (1234.50 -> 1234, 1235.50 -> 1236).
+        mess_bill = int((food_dec + common_dec).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
         total_payable = mess_bill + rec["room_rent"]
 
         rec["mpd"] = round(mpd, 2)

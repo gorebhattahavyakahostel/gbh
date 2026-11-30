@@ -5,6 +5,8 @@ import {
   AlertCircle, Check, DollarSign, Calculator, ChevronRight, Plus, Loader2
 } from 'lucide-react';
 import api from '../../api/client';
+import useBillingPeriods from '../../hooks/useBillingPeriods';
+import { formatMonthYear } from '../../utils/dateFormat';
 
 export default function AdminRooms() {
   const [rooms, setRooms] = useState([]);
@@ -34,7 +36,10 @@ export default function AdminRooms() {
   const [selectedRoomNumber, setSelectedRoomNumber] = useState(null);
   const [roomDetails, setRoomDetails] = useState(null);
   const [loadingDetails, setLoadingDetails] = useState(false);
-  const [selectedPeriod, setSelectedPeriod] = useState('2026-11');
+  // '' means "the active billing month" (this used to be hard-coded to '2026-11')
+  const [selectedPeriodChoice, setSelectedPeriod] = useState('');
+  const { periods: billingPeriods, activePeriod } = useBillingPeriods();
+  const selectedPeriod = selectedPeriodChoice || activePeriod;
   const [editingRent, setEditingRent] = useState(false);
   const [customRentValue, setCustomRentValue] = useState('');
   const [rentSaving, setRentSaving] = useState(false);
@@ -488,10 +493,11 @@ export default function AdminRooms() {
                       onChange={(e) => handlePeriodChange(e.target.value)}
                       className="px-3 py-1 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl font-bold text-slate-900 dark:text-white"
                     >
-                      <option value="2026-11">November 2026 (Active)</option>
-                      <option value="2026-10">October 2026</option>
-                      <option value="2026-09">September 2026</option>
-                      <option value="2026-08">August 2026</option>
+                      {billingPeriods.map((p) => (
+                        <option key={p} value={p}>
+                          {formatMonthYear(p)}{p === activePeriod ? ' (Active)' : ''}
+                        </option>
+                      ))}
                     </select>
                   </div>
                   <div className="flex items-center gap-3 text-slate-600 dark:text-slate-400">

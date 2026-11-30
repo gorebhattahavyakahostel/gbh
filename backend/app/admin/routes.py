@@ -10,6 +10,7 @@ from app.common.timezone import get_current_billing_period
 from app.common.decimal_util import to_decimal, format_inr
 from app.common.settings import get_min_reduction_days, get_report_window_days
 from app.audit.service import log_audit_event
+from app.common.validators import is_valid_email
 from app.rotations.service import latest_cycle_rotation
 
 import re
@@ -295,7 +296,10 @@ def send_test_email():
 @roles_required("admin")
 def get_email_logs():
     """Get recent email delivery logs."""
-    limit = min(int(request.args.get("limit", 20)), 100)
+    try:
+        limit = min(max(int(request.args.get("limit", 20)), 1), 100)
+    except (TypeError, ValueError):
+        return error_response("limit must be a number.", 400)
     logs = list(mongo.db.email_logs.find({}).sort("timestamp", -1).limit(limit))
     for l in logs:
         l["_id"] = str(l["_id"])
@@ -358,6 +362,8 @@ def add_admin():
         phone = data.get("phone", "").strip()
         if not name or not original_email:
             return error_response("Full Name and Contact Email are required for external administrators.", 400)
+        if not is_valid_email(original_email):
+            return error_response("Invalid contact email address.", 400)
         
         cleaned_name = re.sub(r"[^a-zA-Z0-9]", "", name).lower()
         custom_login = data.get("login_email", "").strip().lower()
@@ -367,6 +373,10 @@ def add_admin():
             login_email = f"{cleaned_name}@gbh.admin"
     else:
         return error_response("Invalid source type. Must be 'student' or 'other'.", 400)
+
+    # Names without any Latin letters/digits (e.g. written in Kannada) produced "@gbh.admin"
+    if login_email.startswith("@") or not is_valid_email(login_email):
+        return error_response("Could not derive a login ID from this name. Please provide a custom login email.", 400)
 
     # Check if this admin login email already exists
     existing = mongo.db.users.find_one({"email": login_email})
