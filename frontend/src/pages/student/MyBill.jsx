@@ -11,6 +11,18 @@ export default function MyBill() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [showFormulaInfo, setShowFormulaInfo] = useState(false);
+  const [isLocked, setIsLocked] = useState(false);
+
+  const fetchLockStatus = async () => {
+    try {
+      const res = await api.get('/reductions/lock-status');
+      if (res.data.success) {
+        setIsLocked(Boolean(res.data.data.is_locked));
+      }
+    } catch (e) {
+      // ignore
+    }
+  };
 
   const fetchMyBill = async (targetPeriod) => {
     setLoading(true);
@@ -30,6 +42,7 @@ export default function MyBill() {
 
   useEffect(() => {
     fetchMyBill(period);
+    fetchLockStatus();
   }, [period]);
 
   const student = billData?.student;
@@ -87,7 +100,14 @@ export default function MyBill() {
                   <Calendar className="w-3.5 h-3.5" />
                   <span>Statement for {period}</span>
                 </div>
-                <p className="text-sm text-blue-100 font-medium">Total Amount Payable</p>
+                <div className="flex items-center gap-2">
+                  <p className="text-sm text-blue-100 font-medium">Total Amount Payable</p>
+                  {!isLocked && (
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-400 text-slate-900 shadow-xs uppercase tracking-wider">
+                      Estimated Cost
+                    </span>
+                  )}
+                </div>
                 <h2 className="text-4xl sm:text-5xl font-black tracking-tight">
                   ₹ {student.total_payable.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                 </h2>
@@ -262,7 +282,14 @@ export default function MyBill() {
               </div>
 
               <div className="pt-3 flex items-center justify-between text-sm font-black border-t-2 border-slate-900 dark:border-white">
-                <span className="text-slate-900 dark:text-white">Grand Total Payable</span>
+                <span className="text-slate-900 dark:text-white flex items-center gap-2">
+                  <span>Grand Total Payable</span>
+                  {!isLocked && (
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-700 uppercase tracking-wider font-sans">
+                      Estimated Cost
+                    </span>
+                  )}
+                </span>
                 <span className="text-emerald-600 dark:text-emerald-400 text-base">
                   ₹ {student.total_payable.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                 </span>

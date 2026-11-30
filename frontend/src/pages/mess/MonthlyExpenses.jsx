@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Receipt, Plus, Download, Edit, Trash2, AlertCircle, CheckCircle2, FileText } from 'lucide-react';
+import { Receipt, Plus, Download, Edit, Trash2, AlertCircle, CheckCircle2, FileText, Lock } from 'lucide-react';
 import api from '../../api/client';
 import { formatDate } from '../../utils/date';
 
@@ -8,6 +8,7 @@ export default function MonthlyExpenses() {
   const [summary, setSummary] = useState(null);
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [isLocked, setIsLocked] = useState(false);
 
   // Add Expense Form Modal
   const [showAddModal, setShowAddModal] = useState(false);
@@ -39,6 +40,10 @@ export default function MonthlyExpenses() {
           setCategory(catRes.data.data[0]);
         }
       }
+      const lockRes = await api.get('/reductions/lock-status');
+      if (lockRes.data.success) {
+        setIsLocked(Boolean(lockRes.data.data.is_locked));
+      }
     } catch (e) {
       // ignore
     } finally {
@@ -55,9 +60,10 @@ export default function MonthlyExpenses() {
     setError('');
     setSuccess('');
 
-    const formData = new FormData();
-    formData.append('expense_date', expenseDate);
-    formData.append('category', category);
+    if (isLocked) {
+      setError('Expense recording is currently locked by administration.');
+      return;
+    }
     formData.append('description', description);
     formData.append('amount', amount);
     if (billFile) {
@@ -162,12 +168,25 @@ export default function MonthlyExpenses() {
             setSuccess('');
             setShowAddModal(true);
           }}
-          className="flex items-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold shadow-md transition-all self-start sm:self-auto"
+          disabled={isLocked}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold shadow-md transition-all self-start sm:self-auto ${
+            isLocked
+              ? 'bg-slate-400 dark:bg-slate-700 text-white cursor-not-allowed opacity-60'
+              : 'bg-blue-600 hover:bg-blue-700 text-white cursor-pointer'
+          }`}
+          title={isLocked ? 'Expense recording is locked by admin' : 'Record new expense'}
         >
-          <Plus className="w-4 h-4" />
-          <span>Record Expense</span>
+          {isLocked ? <Lock className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+          <span>{isLocked ? 'Locked by Admin' : 'Record Expense'}</span>
         </button>
       </div>
+
+      {isLocked && (
+        <div className="p-4 bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-800 rounded-2xl text-xs font-semibold text-rose-700 dark:text-rose-300 flex items-center gap-2.5 shadow-xs">
+          <Lock className="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400" />
+          <span>Expense Entry Locked: Administration has locked the portal for the active period. New expenses cannot be recorded.</span>
+        </div>
+      )}
 
       {/* Financial Summary Card */}
       {summary && (

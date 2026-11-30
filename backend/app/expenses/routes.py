@@ -81,6 +81,15 @@ def add_expense():
     Enforces that expense date must belong to active billing month.
     """
     user = g.current_user
+
+    cfg = mongo.db.settings.find_one({"key": "system_config"})
+    if cfg and cfg.get("reductions_locked", False):
+        if user["role"] != "admin":
+            return error_response(
+                "Expense entry is currently locked by administration. Mess room representatives cannot record new expenses while portal is locked.",
+                403
+            )
+
     active_room = get_current_active_room_info()
     current_period = get_current_billing_period()
 
