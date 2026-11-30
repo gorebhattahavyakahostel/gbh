@@ -295,7 +295,7 @@ def add_admin():
     """
     Create a new administrator account.
     Supports creating an admin from a registered student or an external individual.
-    Automatically provisions login email in the format: {cleaned_name}@ghb.admin
+    Automatically provisions login email in the format: {cleaned_name}@gbh.admin
     Preserves original contact email for OTP notifications and password recovery.
     """
     data = request.get_json(silent=True) or {}
@@ -324,7 +324,7 @@ def add_admin():
         original_email = student.get("email", "").strip().lower()
         phone = student.get("mobile", "").strip()
         cleaned_name = re.sub(r"[^a-zA-Z0-9]", "", name).lower()
-        login_email = f"{cleaned_name}@ghb.admin"
+        login_email = f"{cleaned_name}@gbh.admin"
     elif source == "other":
         name = data.get("name", "").strip()
         original_email = data.get("email", "").strip().lower()
@@ -337,7 +337,7 @@ def add_admin():
         if custom_login and "@" in custom_login:
             login_email = custom_login
         else:
-            login_email = f"{cleaned_name}@ghb.admin"
+            login_email = f"{cleaned_name}@gbh.admin"
     else:
         return error_response("Invalid source type. Must be 'student' or 'other'.", 400)
 

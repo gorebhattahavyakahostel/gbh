@@ -90,7 +90,7 @@ export default function AdminManagement() {
       name = otherName;
     }
     const clean = name.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
-    return clean ? `${clean}@ghb.admin` : 'username@ghb.admin';
+    return clean ? `${clean}@gbh.admin` : 'username@gbh.admin';
   }, [source, selectedStudent, otherName]);
 
   const studentAdminCount = useMemo(() => {
