@@ -55,6 +55,9 @@ def init_indexes():
     db.monthly_expenses.create_index("expense_date")
     db.monthly_expenses.create_index("category")
 
+    # Frozen bills of months already sent to students: one per month
+    db.bill_snapshots.create_index("period", unique=True)
+
     # Audit & OTP
     db.audit_logs.create_index([("timestamp", -1)])
     db.otp_verifications.create_index("session_id")

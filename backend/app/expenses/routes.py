@@ -14,9 +14,23 @@ from app.common.validators import validate_file_signature
 from app.common.decimal_util import to_decimal128, to_decimal, format_inr
 from app.common.settings import get_report_window_days
 from app.audit.service import log_audit_event
+from app.bills.service import is_period_frozen
+
+def _frozen_period_error(period):
+    """Once a month's bills are sent they are final: its expenses can't change until it is reopened."""
+    if period and is_period_frozen(period):
+        return error_response(
+            f"Bills for {period} have already been sent to students, so its expenses can no longer change. "
+            "Ask the Admin to reopen the month first.",
+            409
+        )
+    return None
 
 def _closed_period_error(expense, user):
     """Mess reps may only change their own room's expenses in the active billing month."""
+    frozen = _frozen_period_error(expense.get("billing_period"))
+    if frozen:
+        return frozen
     if user["role"] != "mess_representative":
         return None
     if int(expense["room_number"]) != int(user["assigned_room"]):
@@ -148,6 +162,9 @@ def add_expense():
                 "Past or future month expense recording is rejected.",
                 400
             )
+    frozen = _frozen_period_error(expense_period)
+    if frozen:
+        return frozen
 
     categories = get_allowed_categories()
     category = normalize_category(category)

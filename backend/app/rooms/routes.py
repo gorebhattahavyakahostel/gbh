@@ -6,7 +6,7 @@ from app.common.auth_middleware import jwt_required, roles_required
 from app.audit.service import log_audit_event
 from app.common.security import hash_password, password_change_fields
 from app.common.decimal_util import to_decimal
-from app.bills.service import calculate_monthly_bill_split
+from app.bills.service import get_bill_split
 from app.common.timezone import get_current_billing_period
 
 rooms_bp = Blueprint("rooms", __name__)
@@ -63,7 +63,7 @@ def get_room_details(room_number):
     }, STUDENT_SECRET_FIELDS).sort("name", 1))
 
     # Calculate overall monthly bill split for the period
-    bill_split = calculate_monthly_bill_split(period)
+    bill_split = get_bill_split(period)
     split_students_by_id = {s["student_id"]: s for s in bill_split.get("students", [])}
 
     student_details = []
@@ -164,14 +164,22 @@ def update_room_rent(room_number):
         }}
     )
 
-    # 2. Update all students residing in this room
-    mongo.db.students.update_many(
-        {"hostel_room_number": {"$in": [room_number, str(room_number)]}},
-        {"$set": {
-            "monthly_rent": new_rent,
-            "updated_at": datetime.now(timezone.utc)
-        }}
-    )
+    # 2. Residents paying the room's previous rent follow the new rent. Students with a custom
+    #    rent (e.g. Rs 0 for mess-only members) keep it: overwriting it billed them full rent.
+    old_rent = to_decimal(room.get("monthly_rent")) if room.get("monthly_rent") is not None else (
+        to_decimal("2000.00") if room_number == 301 else to_decimal("1200.00"))
+    follower_ids = [
+        s["_id"] for s in mongo.db.students.find({"hostel_room_number": {"$in": [room_number, str(room_number)]}})
+        if s.get("monthly_rent") is None or to_decimal(s.get("monthly_rent")) == old_rent
+    ]
+    if follower_ids:
+        mongo.db.students.update_many(
+            {"_id": {"$in": follower_ids}},
+            {"$set": {
+                "monthly_rent": new_rent,
+                "updated_at": datetime.now(timezone.utc)
+            }}
+        )
 
     log_audit_event(
         actor=g.current_user["email"],

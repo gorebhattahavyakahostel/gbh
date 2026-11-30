@@ -93,6 +93,10 @@ export default function ApplyReduction() {
             <p className="text-xs text-slate-500 dark:text-slate-400">
               Hostel Rule: Minimum {minDays} in-between days (exclusive of travel dates). Example: 22/11/2026 to 29/11/2026 = 6 days.
             </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              Your first day away must be in the current month, but the absence may continue into later months.
+              Each month's bill only counts that month's days away.
+            </p>
           </div>
         </div>
 

@@ -1,14 +1,27 @@
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from flask import Blueprint, request, g
 from app.extensions import mongo
 from app.common.response import success_response, error_response
 from app.common.auth_middleware import jwt_required, require_active_mess_room, roles_required, get_current_active_room_info
 from app.common.timezone import parse_date, is_date_in_period, get_current_billing_period, calculate_in_between_days, calculate_inclusive_days
 from app.common.settings import get_min_reduction_days
+from app.bills.service import frozen_months_for_absence
 from app.audit.service import log_audit_event
 from app.notifications.service import send_email, get_base_email_template, create_in_app_notification, esc
 
 reductions_bp = Blueprint("reductions", __name__)
+
+
+def _frozen_error(from_date_str, to_date_str):
+    """Error response when an absence would change a month whose bills were already sent."""
+    frozen = frozen_months_for_absence(from_date_str, to_date_str)
+    if frozen:
+        return error_response(
+            f"Bills for {', '.join(frozen)} have already been sent to students, so absences in that month "
+            "can no longer change. Ask the Admin to reopen the month first.",
+            409
+        )
+    return None
 
 @reductions_bp.route("/lock-status", methods=["GET"])
 @jwt_required
@@ -94,13 +107,20 @@ def apply_reduction():
         return error_response("From Date must be strictly earlier than To Date.", 400)
 
     current_period = get_current_billing_period()
-    # Rule: Must belong entirely to the current calendar month
-    if not is_date_in_period(from_d, current_period) or not is_date_in_period(to_d, current_period):
+    # Rule: the absence must START in the current calendar month (its first day away, the day
+    # after the travel date, falls in this month) but may continue into later months, e.g. a
+    # student away from 30/09 to 01/11 is absent for all of October. Each month's bill only
+    # counts its own days.
+    first_day_away = from_d + timedelta(days=1)
+    if not is_date_in_period(first_day_away, current_period):
         return error_response(
-            f"Reduction dates must belong entirely to the current calendar month ({current_period}). "
-            "Past, future, or cross-month applications are not permitted.",
+            f"Reduction dates must start within the current calendar month ({current_period}): the first day away "
+            "must be in this month. An absence may continue into later months.",
             400
         )
+    frozen = _frozen_error(from_date_str, to_date_str)
+    if frozen:
+        return frozen
 
     # In-between calendar days calculation (exclusive of from_date and to_date).
     # The minimum is the Admin setting, with the MIN_REDUCTION_DAYS env value as fallback.
@@ -117,7 +137,6 @@ def apply_reduction():
     # Active requests are status in ['pending', 'approved']
     existing_requests = mongo.db.reductions.find({
         "student_id": student_id,
-        "billing_period": current_period,
         "status": {"$in": ["pending", "approved"]}
     })
 
@@ -321,6 +340,10 @@ def decide_reduction(request_id):
     if req_doc["status"] not in ["pending", "approved", "rejected"]:
         return error_response(f"Cannot update reduction request with status '{req_doc['status']}'.", 400)
 
+    frozen = _frozen_error(req_doc.get("from_date"), req_doc.get("to_date"))
+    if frozen:
+        return frozen
+
     # The active room manages its own billing month only; changing past months' decisions
     # would silently invalidate handover reports the Warden already approved.
     if user["role"] == "mess_representative" and req_doc.get("billing_period") != get_current_billing_period():
@@ -423,10 +446,14 @@ def admin_modify_reduction(request_id):
     if from_d >= to_d:
         return error_response("From Date must be strictly earlier than To Date.", 400)
 
-    # The days are billed in the reduction's own month, so the new dates must stay inside it
+    # The absence must still start in the reduction's own month (it may continue into later months)
     period = req_doc.get("billing_period")
-    if period and (not is_date_in_period(from_d, period) or not is_date_in_period(to_d, period)):
-        return error_response(f"Modified dates must stay within the reduction's billing month ({period}).", 400)
+    if period and not is_date_in_period(from_d + timedelta(days=1), period):
+        return error_response(f"The first day away must stay within the reduction's billing month ({period}).", 400)
+    for dates in ((req_doc.get("from_date"), req_doc.get("to_date")), (from_date_str, to_date_str)):
+        frozen = _frozen_error(*dates)
+        if frozen:
+            return frozen
 
     proposed_days = calculate_in_between_days(from_d, to_d)
     min_days = get_min_reduction_days()
@@ -555,6 +582,11 @@ def student_modification_response(request_id):
         new_from = proposed.get("from_date", req_doc["from_date"])
         new_to = proposed.get("to_date", req_doc["to_date"])
         new_days = proposed.get("total_days", req_doc["total_days"])
+
+        for dates in ((req_doc.get("from_date"), req_doc.get("to_date")), (new_from, new_to)):
+            frozen = _frozen_error(*dates)
+            if frozen:
+                return frozen
 
         # Check overlap with any other active reduction before approving
         new_from_d = parse_date(new_from)

@@ -55,16 +55,27 @@ def test_reduction_past_month_fails(client, student1_token):
     assert res.status_code == 400
     assert "current calendar month" in res.get_json()["error"]
 
-def test_reduction_cross_month_fails(client, student1_token):
-    """Cross-month reduction is rejected."""
+def test_reduction_continuing_into_next_month_succeeds(client, student1_token):
+    """An absence starting this month may continue into the next (each bill counts its own days)."""
     period = get_current_billing_period()
-    parts = period.split("-")
-    y, m = int(parts[0]), int(parts[1])
-    next_p = f"{y+1}-01" if m == 12 else f"{y}-{m+1:02d}"
+    next_p = shift_period(period, 1)
     res = client.post("/api/v1/reductions/apply", json={
-        "from_date": f"{period}-28",
+        "from_date": f"{period}-24",
         "to_date": f"{next_p}-04",
         "reason": "Cross month holidays"
+    }, headers={"Authorization": f"Bearer {student1_token}"})
+    assert res.status_code == 201, res.get_json()
+    assert res.get_json()["data"]["total_days"] >= 4
+    mongo.db.reductions.delete_many({"student_id": "GBH-2026-001", "reason": "Cross month holidays"})
+
+def test_reduction_started_last_month_fails(client, student1_token):
+    """An absence whose first day away was last month can't be applied for now (no backdating)."""
+    period = get_current_billing_period()
+    previous = shift_period(period, -1)
+    res = client.post("/api/v1/reductions/apply", json={
+        "from_date": f"{previous}-20",
+        "to_date": f"{period}-05",
+        "reason": "Backdated holidays"
     }, headers={"Authorization": f"Bearer {student1_token}"})
     assert res.status_code == 400
     assert "current calendar month" in res.get_json()["error"]

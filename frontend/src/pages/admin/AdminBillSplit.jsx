@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { 
   Receipt, Download, Search, CheckCircle2, AlertCircle, 
-  Filter, Utensils, Users, Home, Calculator, FileSpreadsheet, ArrowUpDown 
+  Filter, Utensils, Users, Home, Calculator, FileSpreadsheet, ArrowUpDown, Lock, Unlock
 } from 'lucide-react';
 import api from '../../api/client';
-import { formatMonthYear } from '../../utils/dateFormat';
-import { currentMonthISO } from '../../utils/date';
+import { formatMonthYear, formatDateTime } from '../../utils/dateFormat';
+import { currentMonthISO, formatDate } from '../../utils/date';
 
 export default function AdminBillSplit() {
   // Real months from the server (these used to be hard-coded to '2026-11')
@@ -17,6 +17,10 @@ export default function AdminBillSplit() {
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [downloading, setDownloading] = useState(false);
+  const [showReopen, setShowReopen] = useState(false);
+  const [reopenReason, setReopenReason] = useState('');
+  const [reopening, setReopening] = useState(false);
+  const [notice, setNotice] = useState('');
 
   useEffect(() => {
     const fetchPeriods = async () => {
@@ -55,8 +59,30 @@ export default function AdminBillSplit() {
   };
 
   useEffect(() => {
+    setShowReopen(false);
+    setNotice('');
     fetchSplit(period);
   }, [period]);
+
+  // Sent bills are frozen; reopening lets the Admin correct the month and send it again
+  const handleReopen = async (e) => {
+    e.preventDefault();
+    setReopening(true);
+    setError('');
+    try {
+      const res = await api.post(`/bills/${period}/reopen`, { reason: reopenReason });
+      if (res.data.success) {
+        setNotice(res.data.message || 'Month reopened.');
+        setShowReopen(false);
+        setReopenReason('');
+        fetchSplit(period);
+      }
+    } catch (err) {
+      setError(err.response?.data?.error || 'Failed to reopen the month.');
+    } finally {
+      setReopening(false);
+    }
+  };
 
   const handleDownloadPdf = async () => {
     setDownloading(true);
@@ -78,6 +104,11 @@ export default function AdminBillSplit() {
 
   const summary = data?.summary;
   const students = data?.students || [];
+  // Like the official sheet, totals add the unrounded bills (= the month's expenses).
+  // Bills frozen before these fields existed fall back to the whole-rupee sums.
+  const sheetMessTotal = summary?.sheet_mess_total ?? summary?.sum_mess_bills;
+  const sheetGrandTotal = summary?.sheet_grand_total ?? summary?.grand_total_payable;
+  const inr = (v, digits = 0) => (v ?? 0).toLocaleString('en-IN', { minimumFractionDigits: digits, maximumFractionDigits: 2 });
 
   const filteredStudents = students.filter(s => 
     s.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -133,6 +164,67 @@ export default function AdminBillSplit() {
         </div>
       )}
 
+      {notice && (
+        <div className="p-4 bg-emerald-50 text-emerald-700 text-xs rounded-2xl flex items-center gap-2 border border-emerald-200">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{notice}</span>
+        </div>
+      )}
+
+      {!loading && data?.frozen && (
+        <div className="p-4 bg-indigo-50 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800 rounded-2xl text-xs space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-indigo-700 dark:text-indigo-300">
+              <Lock className="w-4 h-4 shrink-0" />
+              <span>
+                <b>Bills sent — figures are final.</b> Sent {formatDateTime(data.frozen_at)}
+                {data.frozen_by ? ` by ${data.frozen_by}` : ''}. Expenses and absences for this month can no longer change.
+              </span>
+            </div>
+            {!showReopen && (
+              <button
+                onClick={() => setShowReopen(true)}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 rounded-lg font-semibold hover:bg-indigo-100 dark:hover:bg-indigo-900/40 shrink-0"
+              >
+                <Unlock className="w-3.5 h-3.5" />
+                <span>Reopen month</span>
+              </button>
+            )}
+          </div>
+          {showReopen && (
+            <form onSubmit={handleReopen} className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                required
+                value={reopenReason}
+                onChange={(e) => setReopenReason(e.target.value)}
+                placeholder="Reason (recorded in the audit log), e.g. wrong milk bill amount"
+                className="flex-1 px-3 py-2 bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800 rounded-xl"
+              />
+              <button
+                type="submit"
+                disabled={reopening}
+                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-semibold disabled:opacity-50"
+              >
+                {reopening ? 'Reopening...' : 'Confirm reopen'}
+              </button>
+              <button
+                type="button"
+                onClick={() => { setShowReopen(false); setReopenReason(''); }}
+                className="px-4 py-2 bg-slate-100 dark:bg-slate-800 rounded-xl font-semibold"
+              >
+                Cancel
+              </button>
+            </form>
+          )}
+          {showReopen && (
+            <p className="text-[11px] text-indigo-600 dark:text-indigo-400">
+              Students already received these bills. After correcting the month, send the bills again so everyone gets the corrected amounts.
+            </p>
+          )}
+        </div>
+      )}
+
       {loading ? (
         <div className="flex items-center justify-center min-h-[350px]">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
@@ -182,11 +274,11 @@ export default function AdminBillSplit() {
             </div>
 
             <div className="bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 rounded-2xl p-4 shadow-xs bg-emerald-50/30 dark:bg-emerald-950/20">
-              <span className="text-[10px] font-bold text-emerald-600 uppercase">Grand Total Payable</span>
+              <span className="text-[10px] font-bold text-emerald-600 uppercase">Grand Total</span>
               <h3 className="text-lg font-black text-emerald-600 dark:text-emerald-400 mt-1">
-                ₹ {summary?.grand_total_payable?.toLocaleString('en-IN', { minimumFractionDigits: 0 })}
+                ₹ {inr(sheetGrandTotal)}
               </h3>
-              <p className="text-[10px] text-slate-500">Mess + Room Rent</p>
+              <p className="text-[10px] text-slate-500">Mess + advance rent · collected ₹ {inr(summary?.grand_total_payable)}</p>
             </div>
           </div>
 
@@ -201,7 +293,9 @@ export default function AdminBillSplit() {
                   Sheet Verification Status: {summary?.is_balanced ? 'Reconciled & Balanced' : 'Rounding Variance'}
                 </p>
                 <p className="text-[11px] text-slate-500">
-                  Sum of individual student mess bills (₹{summary?.sum_mess_bills?.toLocaleString('en-IN')}) matches actual monthly expenditures (₹{summary?.grand_total_expenses?.toLocaleString('en-IN')}) with rounding diff: ₹{summary?.rounding_difference}.
+                  Sheet mess total ₹{inr(sheetMessTotal, 2)} equals this month's expenses (₹{inr(summary?.grand_total_expenses, 2)}).
+                  Students pay whole-rupee bills, so ₹{inr(summary?.sum_mess_bills)} is collected for mess (rounding ₹{summary?.rounding_difference}).
+                  Rent shown is next month's, paid in advance.
                 </p>
               </div>
             </div>
@@ -261,8 +355,16 @@ export default function AdminBillSplit() {
                       </td>
                       <td className="py-2.5 px-3 font-semibold text-slate-700 dark:text-slate-300">
                         Room {s.hostel_room_number}
+                        {s.vacated_on && (
+                          <span className="block text-[10px] font-medium text-amber-600">Left {formatDate(s.vacated_on)}</span>
+                        )}
                       </td>
-                      <td className="py-2.5 px-3 text-center text-slate-500">{s.days_in_month}</td>
+                      <td
+                        className="py-2.5 px-3 text-center text-slate-500"
+                        title={(s.resident_days ?? s.days_in_month) < s.days_in_month ? `Lived here ${s.resident_days} of ${s.days_in_month} days` : undefined}
+                      >
+                        {s.resident_days ?? s.days_in_month}
+                      </td>
                       <td className="py-2.5 px-3 text-center font-semibold text-amber-600">
                         {s.reduction_days > 0 ? `${s.reduction_days} d` : '—'}
                       </td>
@@ -297,9 +399,15 @@ export default function AdminBillSplit() {
                     <td className="py-3 px-3 text-center text-blue-600">{data.total_student_days} d</td>
                     <td className="py-3 px-3 text-right">₹ {summary?.total_food_cost?.toLocaleString('en-IN', { minimumFractionDigits: 0 })}</td>
                     <td className="py-3 px-3 text-right">₹ {summary?.total_common_cost?.toLocaleString('en-IN', { minimumFractionDigits: 0 })}</td>
-                    <td className="py-3 px-3 text-right font-black text-blue-600">₹ {summary?.sum_mess_bills?.toLocaleString('en-IN')}</td>
-                    <td className="py-3 px-3 text-right">₹ {summary?.sum_rent_bills?.toLocaleString('en-IN', { minimumFractionDigits: 0 })}</td>
-                    <td className="py-3 px-3 text-right font-black text-emerald-600">₹ {summary?.grand_total_payable?.toLocaleString('en-IN', { minimumFractionDigits: 0 })}</td>
+                    <td className="py-3 px-3 text-right font-black text-blue-600">₹ {inr(sheetMessTotal)}</td>
+                    <td className="py-3 px-3 text-right">₹ {inr(summary?.sum_rent_bills)}</td>
+                    <td className="py-3 px-3 text-right font-black text-emerald-600">₹ {inr(sheetGrandTotal)}</td>
+                  </tr>
+                  <tr className="text-[11px] text-slate-500">
+                    <td className="py-2 px-3" colSpan={8}>Collected (whole-rupee bills)</td>
+                    <td className="py-2 px-3 text-right font-semibold">₹ {inr(summary?.sum_mess_bills)}</td>
+                    <td className="py-2 px-3 text-right font-semibold">₹ {inr(summary?.sum_rent_bills)}</td>
+                    <td className="py-2 px-3 text-right font-semibold">₹ {inr(summary?.grand_total_payable)}</td>
                   </tr>
                 </tfoot>
               </table>

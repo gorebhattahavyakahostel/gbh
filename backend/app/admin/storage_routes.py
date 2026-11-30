@@ -48,6 +48,7 @@ def check_and_execute_expired_purge():
         mongo.db.students.delete_many({})
         mongo.db.reductions.delete_many({})
         mongo.db.monthly_expenses.delete_many({})
+        mongo.db.bill_snapshots.delete_many({})  # frozen bills hold students' names and amounts
         mongo.db.notifications.delete_many({})
         mongo.db.email_logs.delete_many({})
         mongo.db.otp_verifications.delete_many({})

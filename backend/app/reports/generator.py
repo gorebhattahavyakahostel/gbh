@@ -445,7 +445,10 @@ def generate_bill_sheet_pdf(bill_data: dict, hostel_name: str = DEFAULT_HOSTEL_N
             Paragraph(f"<b>₹{s.get('total_payable', 0):,.0f}</b>", styles['TableCellBold']),
         ])
 
-    # Total Row
+    # Total Row: like the official sheet, it adds the unrounded bills (= the month's expenses).
+    # Bills frozen before sheet totals existed fall back to the whole-rupee sums.
+    sheet_mess = summary.get('sheet_mess_total', summary.get('sum_mess_bills', 0))
+    sheet_grand = summary.get('sheet_grand_total', summary.get('grand_total_payable', 0))
     table_data.append([
         Paragraph("TOTAL", styles['TableHeaderCenter']),
         Paragraph(f"{len(students)} Students", styles['TableHeader']),
@@ -455,9 +458,9 @@ def generate_bill_sheet_pdf(bill_data: dict, hostel_name: str = DEFAULT_HOSTEL_N
         Paragraph(str(bill_data.get("total_student_days", 0)), styles['TableHeaderCenter']),
         Paragraph("", styles['TableHeader']),
         Paragraph("", styles['TableHeader']),
-        Paragraph(f"₹{summary.get('sum_mess_bills', 0):,.0f}", styles['TableHeaderCenter']),
+        Paragraph(f"₹{sheet_mess:,.0f}", styles['TableHeaderCenter']),
         Paragraph(f"₹{summary.get('sum_rent_bills', 0):,.0f}", styles['TableHeaderCenter']),
-        Paragraph(f"₹{summary.get('grand_total_payable', 0):,.0f}", styles['TableHeaderCenter']),
+        Paragraph(f"₹{sheet_grand:,.0f}", styles['TableHeaderCenter']),
     ])
 
     col_widths = [24, 110, 32, 36, 30, 36, 44, 48, 52, 47, 64]
@@ -473,7 +476,15 @@ def generate_bill_sheet_pdf(bill_data: dict, hostel_name: str = DEFAULT_HOSTEL_N
         ('ROWBACKGROUNDS', (0, 1), (-1, -2), [colors.white, LIGHT_BG]),
     ]))
     story.append(t_students)
-    story.append(Spacer(1, 20))
+    story.append(Spacer(1, 4))
+    story.append(Paragraph(
+        "Totals add the unrounded bills, so the mess total equals the month's expenses. "
+        f"Each student pays a whole-rupee bill: amount collected ₹{summary.get('sum_mess_bills', 0):,.0f} mess "
+        f"+ ₹{summary.get('sum_rent_bills', 0):,.0f} rent = ₹{summary.get('grand_total_payable', 0):,.0f}. "
+        "Rent is next month's, paid in advance; students leaving this month pay no rent.",
+        styles['TableCell']
+    ))
+    story.append(Spacer(1, 16))
 
     # Dual Signature Line
     sig_data = [
