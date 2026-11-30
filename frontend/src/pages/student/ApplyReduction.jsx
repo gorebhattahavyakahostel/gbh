@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Calendar, AlertCircle, CheckCircle2, Clock } from 'lucide-react';
+import { Calendar, AlertCircle, CheckCircle2, Clock, Lock } from 'lucide-react';
 import api from '../../api/client';
 
 export default function ApplyReduction() {
@@ -10,16 +10,33 @@ export default function ApplyReduction() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [loading, setLoading] = useState(false);
+  const [isLocked, setIsLocked] = useState(false);
   const navigate = useNavigate();
 
-  // Calculate inclusive calendar days: (toDate - fromDate) + 1
+  useEffect(() => {
+    const checkLockStatus = async () => {
+      try {
+        const res = await api.get('/reductions/lock-status');
+        if (res.data.success && res.data.data.is_locked) {
+          setIsLocked(true);
+        }
+      } catch (e) {
+        // ignore
+      }
+    };
+    checkLockStatus();
+  }, []);
+
+  // Calculate in-between calendar days: exclusive of both start and end days
+  // Example: 22/11/2026 to 29/11/2026 = 6 days
   let calculatedDays = 0;
   if (fromDate && toDate) {
     const d1 = new Date(fromDate);
     const d2 = new Date(toDate);
-    if (d2 >= d1) {
+    if (d2 > d1) {
       const diffTime = d2.getTime() - d1.getTime();
-      calculatedDays = Math.round(diffTime / (1000 * 3600 * 24)) + 1;
+      const diffDays = Math.round(diffTime / (1000 * 3600 * 24));
+      calculatedDays = Math.max(0, diffDays - 1);
     }
   }
 
@@ -28,8 +45,13 @@ export default function ApplyReduction() {
     setError('');
     setSuccess('');
 
+    if (isLocked) {
+      setError('Reduction applications are currently locked by administration.');
+      return;
+    }
+
     if (calculatedDays < 4) {
-      setError('Minimum reduction duration is 4 continuous calendar days.');
+      setError('Minimum reduction duration is 4 continuous in-between days (e.g. 22/11 to 27/11 = 4 days).');
       return;
     }
 
@@ -41,7 +63,7 @@ export default function ApplyReduction() {
         reason
       });
       if (res.data.success) {
-        setSuccess(`Reduction request submitted for ${res.data.data.total_days} days. Status: Pending Mess approval.`);
+        setSuccess(`Reduction request submitted for ${res.data.data.total_days} in-between days. Status: Pending Mess approval.`);
         setTimeout(() => navigate('/student/reductions'), 2000);
       }
     } catch (err) {
@@ -61,10 +83,22 @@ export default function ApplyReduction() {
           <div>
             <h1 className="text-xl font-bold text-slate-900 dark:text-white">Apply for Mess Reduction</h1>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Business Rule: Must belong to current month with minimum 4 continuous calendar days
+              Hostel Rule: Minimum 4 in-between days (exclusive of travel dates). Example: 22/11/2026 to 29/11/2026 = 6 days.
             </p>
           </div>
         </div>
+
+        {isLocked && (
+          <div className="mb-5 p-4 bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 rounded-2xl text-xs font-semibold text-rose-700 dark:text-rose-300 flex items-center gap-2.5">
+            <Lock className="w-5 h-5 shrink-0 text-rose-600 dark:text-rose-400" />
+            <div>
+              <p className="font-bold">Reductions Applications Locked</p>
+              <p className="text-[11px] font-normal text-rose-600 dark:text-rose-300 mt-0.5">
+                The hostel administration has locked reduction applications for the current period. New submissions are currently disabled.
+              </p>
+            </div>
+          </div>
+        )}
 
         {error && (
           <div className="mb-5 p-3.5 bg-rose-50 dark:bg-rose-950 border border-rose-200 dark:border-rose-800 rounded-2xl text-sm text-rose-600 dark:text-rose-400 flex items-center gap-2">
@@ -89,9 +123,10 @@ export default function ApplyReduction() {
               <input
                 type="date"
                 required
+                disabled={isLocked}
                 value={fromDate}
                 onChange={(e) => setFromDate(e.target.value)}
-                className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50"
               />
             </div>
             <div>
@@ -101,25 +136,26 @@ export default function ApplyReduction() {
               <input
                 type="date"
                 required
+                disabled={isLocked}
                 value={toDate}
                 onChange={(e) => setToDate(e.target.value)}
-                className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50"
               />
             </div>
           </div>
 
-          {/* Inclusive calculation summary box */}
+          {/* In-between calculation summary box */}
           <div className="p-4 bg-slate-50 dark:bg-slate-800/60 rounded-2xl border border-slate-200/80 dark:border-slate-700/80 flex items-center justify-between">
             <div className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
               <Clock className="w-4 h-4 text-blue-500" />
-              <span>Calculated Total Duration:</span>
+              <span>Calculated In-Between Duration:</span>
             </div>
             <div className="text-right">
               <span className={`text-lg font-bold ${calculatedDays >= 4 ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-white'}`}>
                 {calculatedDays} Days
               </span>
               {calculatedDays > 0 && calculatedDays < 4 && (
-                <p className="text-[11px] text-rose-500">Minimum 4 continuous days required</p>
+                <p className="text-[11px] text-rose-500">Minimum 4 in-between days required</p>
               )}
             </div>
           </div>
@@ -131,19 +167,20 @@ export default function ApplyReduction() {
             <textarea
               required
               rows={3}
+              disabled={isLocked}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               placeholder="e.g. Attending family function / Academic conference"
-              className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50"
             />
           </div>
 
           <button
             type="submit"
-            disabled={loading || calculatedDays < 4}
-            className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl text-sm shadow-md transition-colors disabled:opacity-50"
+            disabled={loading || calculatedDays < 4 || isLocked}
+            className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl text-sm shadow-md transition-colors disabled:opacity-50 cursor-pointer"
           >
-            {loading ? 'Submitting...' : 'Submit Reduction Request'}
+            {loading ? 'Submitting...' : isLocked ? 'Applications Locked' : 'Submit Reduction Request'}
           </button>
         </form>
       </div>

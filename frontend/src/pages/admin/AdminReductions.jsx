@@ -1,13 +1,19 @@
 import React, { useEffect, useState } from 'react';
-import { FileText, CheckCircle2, XCircle, AlertCircle, Edit, Clock } from 'lucide-react';
+import { FileText, CheckCircle2, XCircle, AlertCircle, Edit, Clock, Lock, Unlock } from 'lucide-react';
 import api from '../../api/client';
 import StatusBadge from '../../components/common/StatusBadge';
+import { formatDate, formatDateRange } from '../../utils/date';
 
 export default function AdminReductions() {
   const [reductions, setReductions] = useState([]);
   const [statusFilter, setStatusFilter] = useState('');
   const [period, setPeriod] = useState('2026-11');
   const [loading, setLoading] = useState(true);
+
+  // Reductions Application Lock State
+  const [isLocked, setIsLocked] = useState(false);
+  const [isTogglingLock, setIsTogglingLock] = useState(false);
+  const [lockFeedback, setLockFeedback] = useState(null);
 
   // Override Modal
   const [activeReq, setActiveReq] = useState(null);
@@ -40,9 +46,47 @@ export default function AdminReductions() {
     }
   };
 
+  const fetchLockStatus = async () => {
+    try {
+      const res = await api.get('/reductions/lock-status');
+      if (res.data.success) {
+        setIsLocked(Boolean(res.data.data.is_locked));
+      }
+    } catch (e) {
+      // ignore
+    }
+  };
+
   useEffect(() => {
     fetchReductions();
+    fetchLockStatus();
   }, [period, statusFilter]);
+
+  const handleToggleLock = async () => {
+    setIsTogglingLock(true);
+    setLockFeedback(null);
+    try {
+      const res = await api.post('/reductions/toggle-lock');
+      if (res.data.success) {
+        const newLocked = Boolean(res.data.data.is_locked);
+        setIsLocked(newLocked);
+        setLockFeedback({
+          type: 'success',
+          msg: newLocked
+            ? 'Reductions Locked: Students can no longer submit reduction applications.'
+            : 'Reductions Unlocked: Students can now submit reduction applications.'
+        });
+        setTimeout(() => setLockFeedback(null), 5000);
+      }
+    } catch (err) {
+      setLockFeedback({
+        type: 'error',
+        msg: err.response?.data?.error || 'Failed to toggle reduction lock.'
+      });
+    } finally {
+      setIsTogglingLock(false);
+    }
+  };
 
   const handleAdminDecision = async (e) => {
     e.preventDefault();
@@ -70,7 +114,7 @@ export default function AdminReductions() {
   const calculateDays = (from, to) => {
     if (!from || !to) return 0;
     const diff = (new Date(to) - new Date(from)) / (1000 * 60 * 60 * 24);
-    return diff >= 0 ? Math.round(diff) + 1 : 0;
+    return diff > 0 ? Math.max(0, Math.round(diff) - 1) : 0;
   };
 
   const handleAdminModify = async (e) => {
@@ -81,7 +125,7 @@ export default function AdminReductions() {
     }
     const days = calculateDays(editFromDate, editToDate);
     if (days < 4) {
-      setEditError('Minimum reduction duration is 4 continuous days.');
+      setEditError('Minimum reduction duration is 4 continuous in-between days.');
       return;
     }
     setEditError('');
@@ -113,21 +157,46 @@ export default function AdminReductions() {
         <div>
           <h1 className="text-xl font-bold text-slate-900 dark:text-white">Reductions Governance</h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Administrative review and audited override authority for mess reduction applications
+            Administrative review, lock control, and audited override authority for mess reduction applications
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Lock / Unlock Toggle Button */}
+          <button
+            type="button"
+            onClick={handleToggleLock}
+            disabled={isTogglingLock}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all border shadow-xs cursor-pointer ${
+              isLocked
+                ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-300 dark:border-rose-800 hover:bg-rose-100 dark:hover:bg-rose-900/40'
+                : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/40'
+            }`}
+            title={isLocked ? 'Applications are LOCKED: Click to Unlock' : 'Applications are OPEN: Click to Lock'}
+          >
+            {isLocked ? (
+              <>
+                <Lock className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
+                <span>Locked (Click to Unlock)</span>
+              </>
+            ) : (
+              <>
+                <Unlock className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                <span>Open (Click to Lock)</span>
+              </>
+            )}
+          </button>
+
           <input
             type="text"
             value={period}
             onChange={(e) => setPeriod(e.target.value)}
             placeholder="YYYY-MM"
-            className="w-24 px-3 py-1.5 bg-white dark:bg-slate-900 border rounded-xl text-xs"
+            className="w-24 px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs"
           />
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3 py-1.5 bg-white dark:bg-slate-900 border rounded-xl text-xs"
+            className="px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs"
           >
             <option value="">All Statuses</option>
             <option value="pending">Pending</option>
@@ -137,6 +206,21 @@ export default function AdminReductions() {
         </div>
       </div>
 
+      {lockFeedback && (
+        <div
+          className={`p-3.5 rounded-2xl text-xs font-semibold flex items-center justify-between ${
+            lockFeedback.type === 'success'
+              ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+              : 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
+          }`}
+        >
+          <span>{lockFeedback.msg}</span>
+          <button onClick={() => setLockFeedback(null)} className="text-xs opacity-70 hover:opacity-100">
+            &times;
+          </button>
+        </div>
+      )}
+
       <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
@@ -144,8 +228,8 @@ export default function AdminReductions() {
               <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-400 uppercase tracking-wider font-semibold bg-slate-50/50 dark:bg-slate-800/30">
                 <th className="py-3 px-4">Student</th>
                 <th className="py-3 px-4">Room</th>
-                <th className="py-3 px-4">Dates</th>
-                <th className="py-3 px-4">Days</th>
+                <th className="py-3 px-4">Dates (DD/MM/YYYY)</th>
+                <th className="py-3 px-4">In-Between Days</th>
                 <th className="py-3 px-4">Reason</th>
                 <th className="py-3 px-4">Status</th>
                 <th className="py-3 px-4">Decision Remarks</th>
@@ -160,7 +244,9 @@ export default function AdminReductions() {
                     <p className="text-[11px] text-slate-400">{r.student_id}</p>
                   </td>
                   <td className="py-3 px-4 font-medium">Room {r.hostel_room_number}</td>
-                  <td className="py-3 px-4 font-semibold">{r.from_date} &rarr; {r.to_date}</td>
+                  <td className="py-3 px-4 font-semibold text-slate-900 dark:text-white">
+                    {formatDateRange(r.from_date, r.to_date)}
+                  </td>
                   <td className="py-3 px-4 font-bold">{r.total_days}</td>
                   <td className="py-3 px-4 text-slate-500 max-w-[140px] truncate">{r.reason}</td>
                   <td className="py-3 px-4">
@@ -304,7 +390,7 @@ export default function AdminReductions() {
               <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl space-y-1">
                 <div className="text-[11px] text-slate-500 font-semibold uppercase tracking-wider">Current Request</div>
                 <div className="text-slate-700 dark:text-slate-300 font-medium">
-                  {editReq.from_date} &rarr; {editReq.to_date} ({editReq.total_days} days)
+                  {formatDateRange(editReq.from_date, editReq.to_date)} ({editReq.total_days} in-between days)
                 </div>
                 <div className="text-[11px] text-slate-400 italic">"{editReq.reason}"</div>
               </div>
@@ -337,7 +423,7 @@ export default function AdminReductions() {
               </div>
 
               <div className="flex justify-between items-center text-[11px] px-1 text-slate-500">
-                <span>Proposed Duration:</span>
+                <span>Proposed In-Between Duration:</span>
                 <span className="font-bold text-slate-800 dark:text-slate-200">
                   {calculateDays(editFromDate, editToDate)} days (Min 4)
                 </span>

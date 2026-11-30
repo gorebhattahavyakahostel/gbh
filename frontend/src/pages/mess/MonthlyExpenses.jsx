@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Receipt, Plus, Download, Edit, Trash2, AlertCircle, CheckCircle2, FileText } from 'lucide-react';
 import api from '../../api/client';
+import { formatDate } from '../../utils/date';
 
 export default function MonthlyExpenses() {
   const [expenses, setExpenses] = useState([]);
@@ -197,7 +198,7 @@ export default function MonthlyExpenses() {
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-400 uppercase tracking-wider font-semibold bg-slate-50/50 dark:bg-slate-800/30">
-                <th className="py-3 px-4">Date</th>
+                <th className="py-3 px-4">Date (DD/MM/YYYY)</th>
                 <th className="py-3 px-4">Category</th>
                 <th className="py-3 px-4">Description</th>
                 <th className="py-3 px-4">Amount (INR)</th>
@@ -208,7 +209,7 @@ export default function MonthlyExpenses() {
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
               {expenses.map((e) => (
                 <tr key={e.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                  <td className="py-3 px-4 font-semibold text-slate-900 dark:text-white">{e.expense_date}</td>
+                  <td className="py-3 px-4 font-semibold text-slate-900 dark:text-white">{formatDate(e.expense_date)}</td>
                   <td className="py-3 px-4 font-medium text-blue-600 dark:text-blue-400">{e.category}</td>
                   <td className="py-3 px-4 text-slate-600 dark:text-slate-300 max-w-[200px] truncate">{e.description}</td>
                   <td className="py-3 px-4 font-bold text-slate-900 dark:text-white">

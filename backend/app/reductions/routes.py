@@ -4,11 +4,52 @@ from app.extensions import mongo
 from app.config import Config
 from app.common.response import success_response, error_response
 from app.common.auth_middleware import jwt_required, require_active_mess_room, roles_required
-from app.common.timezone import parse_date, is_date_in_period, get_current_billing_period, calculate_inclusive_days
+from app.common.timezone import parse_date, is_date_in_period, get_current_billing_period, calculate_in_between_days, calculate_inclusive_days
 from app.audit.service import log_audit_event
 from app.notifications.service import send_email, get_base_email_template, create_in_app_notification
 
 reductions_bp = Blueprint("reductions", __name__)
+
+@reductions_bp.route("/lock-status", methods=["GET"])
+@jwt_required
+def get_lock_status():
+    """Check whether reduction submissions are currently locked by administration."""
+    cfg = mongo.db.settings.find_one({"key": "system_config"})
+    is_locked = bool(cfg.get("reductions_locked", False)) if cfg else False
+    return success_response({"is_locked": is_locked})
+
+@reductions_bp.route("/toggle-lock", methods=["POST"])
+@jwt_required
+@roles_required("admin")
+def toggle_reductions_lock():
+    """Toggle lock state for student reduction applications (Admin only)."""
+    user = g.current_user
+    cfg = mongo.db.settings.find_one({"key": "system_config"})
+    current_status = bool(cfg.get("reductions_locked", False)) if cfg else False
+    new_status = not current_status
+    now_utc = datetime.now(timezone.utc)
+    mongo.db.settings.update_one(
+        {"key": "system_config"},
+        {"$set": {
+            "reductions_locked": new_status,
+            "reductions_locked_at": now_utc,
+            "reductions_locked_by": user["email"]
+        }},
+        upsert=True
+    )
+    log_audit_event(
+        actor=user["email"],
+        actor_role="admin",
+        action="REDUCTIONS_LOCK_TOGGLED",
+        target_type="system_config",
+        target_id="reductions_locked",
+        previous_values={"reductions_locked": current_status},
+        new_values={"reductions_locked": new_status},
+        remarks=f"Admin {'locked' if new_status else 'unlocked'} student reduction applications",
+        ip_address=request.remote_addr or ""
+    )
+    msg = "Reduction applications have been locked." if new_status else "Reduction applications have been unlocked."
+    return success_response({"is_locked": new_status}, msg)
 
 @reductions_bp.route("/apply", methods=["POST"])
 @jwt_required
@@ -16,14 +57,19 @@ def apply_reduction():
     """
     Student submits reduction application.
     Enforces strict business rules:
+    - Admin lock status check.
     - Must belong to current calendar month in Asia/Kolkata.
     - No cross-month, past-month, or future-month dates.
-    - Minimum duration: 4 continuous days.
+    - Minimum duration: 4 continuous in-between days.
     - Overlapping/duplicate prevention.
     """
     user = g.current_user
     if user["role"] != "student":
         return error_response("Forbidden: Only students can apply for mess reduction.", 403)
+
+    cfg = mongo.db.settings.find_one({"key": "system_config"})
+    if cfg and cfg.get("reductions_locked", False):
+        return error_response("Reduction applications are currently locked by administration. New requests cannot be submitted.", 403)
 
     student_id = user.get("student_id")
     student = mongo.db.students.find_one({"student_id": student_id, "account_status": "active"})
@@ -44,8 +90,8 @@ def apply_reduction():
     except ValueError:
         return error_response("Invalid date format. Expected YYYY-MM-DD.", 400)
 
-    if from_d > to_d:
-        return error_response("From Date must be earlier than or equal to To Date.", 400)
+    if from_d >= to_d:
+        return error_response("From Date must be strictly earlier than To Date.", 400)
 
     current_period = get_current_billing_period()
     # Rule: Must belong entirely to the current calendar month
@@ -56,11 +102,11 @@ def apply_reduction():
             400
         )
 
-    # Inclusive calendar days calculation
-    total_days = calculate_inclusive_days(from_d, to_d)
+    # In-between calendar days calculation (exclusive of from_date and to_date)
+    total_days = calculate_in_between_days(from_d, to_d)
     if total_days < Config.MIN_REDUCTION_DAYS:
         return error_response(
-            f"Minimum reduction duration is {Config.MIN_REDUCTION_DAYS} continuous calendar days. "
+            f"Minimum reduction duration is {Config.MIN_REDUCTION_DAYS} continuous in-between days. "
             f"Requested duration is {total_days} days.",
             400
         )
@@ -79,7 +125,7 @@ def apply_reduction():
         # Check date interval overlap: max(start1, start2) <= min(end1, end2)
         if max(from_d, ex_from) <= min(to_d, ex_to):
             return error_response(
-                f"Date conflict: You already have a {req['status']} reduction from {req['from_date']} to {req['to_date']}.",
+                f"Date conflict: Date range ({from_date_str} to {to_date_str}) overlaps with your existing {req['status']} reduction from {req['from_date']} to {req['to_date']}. Overlapping reduction requests are not permitted.",
                 400
             )
 
@@ -230,6 +276,23 @@ def decide_reduction(request_id):
     if req_doc["status"] not in ["pending", "approved", "rejected"]:
         return error_response(f"Cannot update reduction request with status '{req_doc['status']}'.", 400)
 
+    if action == "approved":
+        req_from = parse_date(req_doc["from_date"])
+        req_to = parse_date(req_doc["to_date"])
+        conflicting = mongo.db.reductions.find({
+            "_id": {"$ne": obj_id},
+            "student_id": req_doc["student_id"],
+            "status": "approved"
+        })
+        for c in conflicting:
+            c_from = parse_date(c["from_date"])
+            c_to = parse_date(c["to_date"])
+            if max(req_from, c_from) <= min(req_to, c_to):
+                return error_response(
+                    f"Date conflict: Cannot approve because dates ({req_doc['from_date']} to {req_doc['to_date']}) overlap with student's already approved reduction from {c['from_date']} to {c['to_date']}.",
+                    400
+                )
+
     now_utc = datetime.now(timezone.utc)
     mongo.db.reductions.update_one({"_id": obj_id}, {
         "$set": {
@@ -307,12 +370,27 @@ def admin_modify_reduction(request_id):
     except ValueError:
         return error_response("Invalid date format. Expected YYYY-MM-DD.", 400)
 
-    if from_d > to_d:
-        return error_response("From Date must be earlier than or equal to To Date.", 400)
+    if from_d >= to_d:
+        return error_response("From Date must be strictly earlier than To Date.", 400)
 
-    proposed_days = calculate_inclusive_days(from_d, to_d)
+    proposed_days = calculate_in_between_days(from_d, to_d)
     if proposed_days < Config.MIN_REDUCTION_DAYS:
-        return error_response(f"Minimum reduction duration is {Config.MIN_REDUCTION_DAYS} continuous days.", 400)
+        return error_response(f"Minimum reduction duration is {Config.MIN_REDUCTION_DAYS} continuous in-between days. Proposed duration is {proposed_days} days.", 400)
+
+    # Check date overlap with any other active reduction for this student
+    other_requests = mongo.db.reductions.find({
+        "_id": {"$ne": obj_id},
+        "student_id": req_doc["student_id"],
+        "status": {"$in": ["pending", "approved"]}
+    })
+    for req in other_requests:
+        ex_from = parse_date(req["from_date"])
+        ex_to = parse_date(req["to_date"])
+        if max(from_d, ex_from) <= min(to_d, ex_to):
+            return error_response(
+                f"Date conflict: Proposed dates ({from_date_str} to {to_date_str}) overlap with student's {req['status']} reduction from {req['from_date']} to {req['to_date']}. Overlapping reduction dates are not permitted.",
+                400
+            )
 
     now_utc = datetime.now(timezone.utc)
     user = g.current_user
@@ -419,6 +497,23 @@ def student_modification_response(request_id):
         new_from = proposed.get("from_date", req_doc["from_date"])
         new_to = proposed.get("to_date", req_doc["to_date"])
         new_days = proposed.get("total_days", req_doc["total_days"])
+
+        # Check overlap with any other active reduction before approving
+        new_from_d = parse_date(new_from)
+        new_to_d = parse_date(new_to)
+        other_requests = mongo.db.reductions.find({
+            "_id": {"$ne": obj_id},
+            "student_id": req_doc["student_id"],
+            "status": {"$in": ["pending", "approved"]}
+        })
+        for req in other_requests:
+            ex_from = parse_date(req["from_date"])
+            ex_to = parse_date(req["to_date"])
+            if max(new_from_d, ex_from) <= min(new_to_d, ex_to):
+                return error_response(
+                    f"Cannot approve: Proposed dates ({new_from} to {new_to}) overlap with your existing {req['status']} reduction from {req['from_date']} to {req['to_date']}. Overlapping reduction requests are not permitted.",
+                    400
+                )
 
         mongo.db.reductions.update_one({"_id": obj_id}, {
             "$set": {

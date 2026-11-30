@@ -4,6 +4,7 @@ import { Calendar, CheckCircle2, Clock, XCircle, ArrowRight, UserCheck, AlertCir
 import api from '../../api/client';
 import StatCard from '../../components/common/StatCard';
 import StatusBadge from '../../components/common/StatusBadge';
+import { formatDate, formatDateRange } from '../../utils/date';
 
 export default function StudentDashboard() {
   const [data, setData] = useState(null);
@@ -197,8 +198,8 @@ export default function StudentDashboard() {
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-400 uppercase tracking-wider">
-                    <th className="py-3 px-3">Date Range</th>
-                    <th className="py-3 px-3 text-center">Days</th>
+                    <th className="py-3 px-3">Date Range (DD/MM/YYYY)</th>
+                    <th className="py-3 px-3 text-center">In-Between Days</th>
                     <th className="py-3 px-3">Period</th>
                     <th className="py-3 px-3">Reason</th>
                     <th className="py-3 px-3 text-center">Status</th>
@@ -208,7 +209,7 @@ export default function StudentDashboard() {
                   {recent_reductions.map((r) => (
                     <tr key={r.id || r._id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                       <td className="py-3 px-3 font-medium text-slate-900 dark:text-white">
-                        {r.from_date} &rarr; {r.to_date}
+                        {formatDateRange(r.from_date, r.to_date)}
                       </td>
                       <td className="py-3 px-3 text-center font-bold text-slate-700 dark:text-slate-300">
                         {r.total_days}d

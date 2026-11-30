@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Bell, CheckCircle2, XCircle, AlertCircle, Clock, Check, X } from 'lucide-react';
 import api from '../../api/client';
+import { formatDate, formatDateRange, formatDateTime } from '../../utils/date';
 
 export default function NotificationsPage() {
   const [notifications, setNotifications] = useState([]);
@@ -147,9 +148,9 @@ export default function NotificationsPage() {
                             <span>Proposed New Schedule:</span>
                           </div>
                           <div className="text-slate-800 dark:text-slate-200 font-medium">
-                            {n.proposed_modification.from_date} &rarr; {n.proposed_modification.to_date}{' '}
+                            {formatDateRange(n.proposed_modification.from_date, n.proposed_modification.to_date)}{' '}
                             <span className="font-bold text-amber-600 dark:text-amber-400">
-                              ({n.proposed_modification.total_days} days)
+                              ({n.proposed_modification.total_days} in-between days)
                             </span>
                           </div>
                           {n.proposed_modification.remarks && (
@@ -204,7 +205,7 @@ export default function NotificationsPage() {
                       )}
 
                       <p className="text-[11px] text-slate-400 mt-2">
-                        {new Date(n.created_at).toLocaleString()}
+                        {formatDateTime(n.created_at)}
                       </p>
                     </div>
 

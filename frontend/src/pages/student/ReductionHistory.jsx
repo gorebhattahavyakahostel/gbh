@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { FileText, XCircle, AlertCircle } from 'lucide-react';
 import api from '../../api/client';
 import StatusBadge from '../../components/common/StatusBadge';
+import { formatDate, formatDateRange } from '../../utils/date';
 
 export default function ReductionHistory() {
   const [reductions, setReductions] = useState([]);
@@ -97,8 +98,8 @@ export default function ReductionHistory() {
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-400 uppercase tracking-wider">
-                  <th className="py-3 px-3">Date Range</th>
-                  <th className="py-3 px-3">Days</th>
+                  <th className="py-3 px-3">Date Range (DD/MM/YYYY)</th>
+                  <th className="py-3 px-3">In-Between Days</th>
                   <th className="py-3 px-3">Reason</th>
                   <th className="py-3 px-3">Status</th>
                   <th className="py-3 px-3">Approver Remarks</th>
@@ -109,7 +110,7 @@ export default function ReductionHistory() {
                 {reductions.map((r) => (
                   <tr key={r.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                     <td className="py-3 px-3 font-semibold text-slate-900 dark:text-white">
-                      {r.from_date} &rarr; {r.to_date}
+                      {formatDateRange(r.from_date, r.to_date)}
                     </td>
                     <td className="py-3 px-3 font-bold text-slate-700 dark:text-slate-300">
                       {r.total_days}
@@ -126,7 +127,7 @@ export default function ReductionHistory() {
                           </span>
                           {r.proposed_modification && (
                             <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                              Proposed: {r.proposed_modification.from_date} &rarr; {r.proposed_modification.to_date} ({r.proposed_modification.total_days}d)
+                              Proposed: {formatDateRange(r.proposed_modification.from_date, r.proposed_modification.to_date)} ({r.proposed_modification.total_days}d)
                             </div>
                           )}
                         </div>
