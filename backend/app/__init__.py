@@ -36,6 +36,7 @@ def create_app(config_class=Config):
     from app.admin.storage_routes import storage_bp
     from app.notifications.routes import notifications_bp
     from app.bills.routes import bills_bp
+    from app.feedback.routes import feedback_bp
 
     app.register_blueprint(auth_bp, url_prefix="/api/v1/auth")
     app.register_blueprint(students_bp, url_prefix="/api/v1/students")
@@ -49,6 +50,7 @@ def create_app(config_class=Config):
     app.register_blueprint(storage_bp, url_prefix="/api/v1/admin/storage")
     app.register_blueprint(notifications_bp, url_prefix="/api/v1/notifications")
     app.register_blueprint(bills_bp, url_prefix="/api/v1/bills")
+    app.register_blueprint(feedback_bp, url_prefix="/api/v1/feedback")
 
     # Centralized Error Handlers
     from pymongo.errors import PyMongoError, ServerSelectionTimeoutError

@@ -16,6 +16,8 @@ import StudentProfile from './pages/student/StudentProfile';
 import ApplyReduction from './pages/student/ApplyReduction';
 import ReductionHistory from './pages/student/ReductionHistory';
 import MyBill from './pages/student/MyBill';
+import StudentAdminInfo from './pages/student/StudentAdminInfo';
+import StudentFeedback from './pages/student/StudentFeedback';
 
 // Mess Representative Pages
 import MessDashboard from './pages/mess/MessDashboard';
@@ -40,6 +42,7 @@ import AdminAuditLogs from './pages/admin/AdminAuditLogs';
 import AdminSettings from './pages/admin/AdminSettings';
 import AdminManagement from './pages/admin/AdminManagement';
 import AdminStorage from './pages/admin/AdminStorage';
+import AdminFeedback from './pages/admin/AdminFeedback';
 
 // Common Pages
 import NotificationsPage from './pages/common/NotificationsPage';
@@ -127,6 +130,22 @@ export default function App() {
               element={
                 <ProtectedRoute allowedRoles={['student']}>
                   <MyBill />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/student/admin-info"
+              element={
+                <ProtectedRoute allowedRoles={['student', 'mess_representative', 'admin']}>
+                  <StudentAdminInfo />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/student/feedback"
+              element={
+                <ProtectedRoute allowedRoles={['student', 'mess_representative', 'admin']}>
+                  <StudentFeedback />
                 </ProtectedRoute>
               }
             />
@@ -291,6 +310,14 @@ export default function App() {
               element={
                 <ProtectedRoute allowedRoles={['admin']}>
                   <AdminStorage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/feedback"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminFeedback />
                 </ProtectedRoute>
               }
             />

@@ -3,11 +3,13 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { 
   Building2, Users, FileText, Receipt, ArrowLeftRight, Bell, Settings, 
   LogOut, Sun, Moon, Menu, X, Shield, Calendar, UserCheck, CheckCircle2, AlertTriangle, Calculator,
-  Lock, Unlock, Send, Loader2, UserPlus, Database
+  Lock, Unlock, Send, Loader2, UserPlus, Database, MessageSquare, Sparkles, Phone, Mail, MapPin, Clock
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import api from '../api/client';
+import AdminInfoModal from '../components/AdminInfoModal';
+import FeedbackModal from '../components/FeedbackModal';
 
 export default function DashboardLayout({ children }) {
   const { user, logout } = useAuth();
@@ -15,6 +17,10 @@ export default function DashboardLayout({ children }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  // Modals state
+  const [showAdminInfoModal, setShowAdminInfoModal] = useState(false);
+  const [showFeedbackModal, setShowFeedbackModal] = useState(false);
 
   // Admin Lock & Send Expenses State
   const [isLocked, setIsLocked] = useState(false);
@@ -103,6 +109,8 @@ export default function DashboardLayout({ children }) {
       { name: 'Apply Reduction', path: '/student/apply-reduction', icon: Calendar },
       { name: 'Reduction History', path: '/student/reductions', icon: FileText },
       { name: 'My Monthly Bill', path: '/student/my-bills', icon: Receipt },
+      { name: 'Admin Info', path: '/student/admin-info', icon: Shield },
+      { name: 'Feedback & Reports', path: '/student/feedback', icon: MessageSquare },
       { name: 'Notifications', path: '/notifications', icon: Bell },
     ];
   } else if (user?.role === 'mess_representative') {
@@ -130,15 +138,37 @@ export default function DashboardLayout({ children }) {
       { name: 'Audit Logs', path: '/admin/audit-logs', icon: Shield },
       { name: 'Admins', path: '/admin/admins', icon: UserPlus },
       { name: 'Storage & Management', path: '/admin/storage', icon: Database },
+      { name: 'Feedback & Reports', path: '/admin/feedback', icon: MessageSquare },
       { name: 'Settings', path: '/admin/settings', icon: Settings },
       { name: 'Notifications', path: '/notifications', icon: Bell },
     ];
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col md:flex-row transition-colors">
-      {/* Mobile Header */}
-      <div className="md:hidden flex items-center justify-between p-4 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col transition-colors">
+      {/* Persistent Top Application Notice Banner */}
+      <div className="w-full bg-gradient-to-r from-amber-500 via-orange-500 to-indigo-600 text-white px-3 sm:px-6 py-2 text-xs flex flex-wrap items-center justify-between gap-2 shadow-xs z-30">
+        <div className="flex items-center gap-2 flex-1 min-w-[260px]">
+          <span className="p-1 bg-white/20 rounded-md shrink-0">
+            <Sparkles className="w-3.5 h-3.5 text-amber-200" />
+          </span>
+          <p className="text-[11px] sm:text-xs leading-snug font-medium">
+            <strong className="font-bold underline decoration-amber-200">System Notice:</strong> This website is currently under development and expenses and calculations may occasionally experience issues. If you have any problem or suggestions, please submit them via the feedback box so we can fix them!
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowFeedbackModal(true)}
+          className="px-3 py-1 bg-white/20 hover:bg-white/30 text-white font-bold rounded-lg text-[11px] flex items-center gap-1.5 transition-all cursor-pointer backdrop-blur-xs shrink-0"
+        >
+          <MessageSquare className="w-3.5 h-3.5 text-amber-200" />
+          <span>Feedback & Report Box</span>
+        </button>
+      </div>
+
+      <div className="flex-1 flex flex-col md:flex-row min-h-0">
+        {/* Mobile Header */}
+        <div className="md:hidden flex items-center justify-between p-4 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
         <div className="flex items-center gap-2">
           <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center text-white font-bold text-lg">
             G
@@ -377,7 +407,66 @@ export default function DashboardLayout({ children }) {
         <div className="flex-1 p-4 md:p-8">
           {children}
         </div>
+
+        {/* Student Portal Footer */}
+        {user?.role === 'student' && (
+          <footer className="mt-auto px-4 md:px-8 py-6 border-t border-slate-200 dark:border-slate-800 bg-white/60 dark:bg-slate-900/60 backdrop-blur-xs text-xs space-y-4">
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2 font-bold text-slate-900 dark:text-white text-sm">
+                  <div className="w-6 h-6 rounded-lg bg-blue-600 flex items-center justify-center text-white font-black text-xs">
+                    G
+                  </div>
+                  <span>Gorebhatta Havyaka Hostel (GBH)</span>
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  Institutional Mess Management & Resident Services Portal • Ground Floor Office
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setShowAdminInfoModal(true)}
+                  className="px-3.5 py-1.5 rounded-xl bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/40 text-blue-700 dark:text-blue-300 font-bold flex items-center gap-1.5 transition-colors cursor-pointer border border-blue-200 dark:border-blue-800 text-xs shadow-xs"
+                >
+                  <Shield className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Hostel Admin Info</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowFeedbackModal(true)}
+                  className="px-3.5 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/60 hover:bg-amber-100 dark:hover:bg-amber-900/40 text-amber-700 dark:text-amber-300 font-bold flex items-center gap-1.5 transition-colors cursor-pointer border border-amber-200 dark:border-amber-800 text-xs shadow-xs"
+                >
+                  <MessageSquare className="w-3.5 h-3.5 text-amber-600" />
+                  <span>Feedback & Report</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="pt-3 border-t border-slate-100 dark:border-slate-800/60 flex flex-col sm:flex-row items-center justify-between text-[11px] text-slate-400 gap-2">
+              <span>© 2026 Gorebhatta Havyaka Hostel (GBH). All rights reserved.</span>
+              <div className="flex items-center gap-4">
+                <Link to="/student/admin-info" className="hover:text-blue-600 dark:hover:text-blue-400 font-medium">
+                  Admin Directory
+                </Link>
+                <span>•</span>
+                <Link to="/student/feedback" className="hover:text-amber-600 dark:hover:text-amber-400 font-medium">
+                  Submit Feedback
+                </Link>
+                <span>•</span>
+                <span>Office: 08:30 AM - 08:00 PM</span>
+              </div>
+            </div>
+          </footer>
+        )}
       </main>
     </div>
+
+    {/* Modals */}
+    <AdminInfoModal isOpen={showAdminInfoModal} onClose={() => setShowAdminInfoModal(false)} />
+    <FeedbackModal isOpen={showFeedbackModal} onClose={() => setShowFeedbackModal(false)} />
+  </div>
   );
 }
