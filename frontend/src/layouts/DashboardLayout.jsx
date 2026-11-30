@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { 
   Building2, Users, FileText, Receipt, ArrowLeftRight, Bell, Settings, 
   LogOut, Sun, Moon, Menu, X, Shield, Calendar, UserCheck, CheckCircle2, AlertTriangle, Calculator,
-  Lock, Unlock, Send, Loader2, UserPlus
+  Lock, Unlock, Send, Loader2, UserPlus, Database
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
@@ -129,6 +129,7 @@ export default function DashboardLayout({ children }) {
       { name: 'Reports & Exports', path: '/admin/reports', icon: FileText },
       { name: 'Audit Logs', path: '/admin/audit-logs', icon: Shield },
       { name: 'Admins', path: '/admin/admins', icon: UserPlus },
+      { name: 'Storage & Management', path: '/admin/storage', icon: Database },
       { name: 'Settings', path: '/admin/settings', icon: Settings },
       { name: 'Notifications', path: '/notifications', icon: Bell },
     ];
