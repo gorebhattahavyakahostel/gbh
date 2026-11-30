@@ -14,18 +14,33 @@ bills_bp = Blueprint("bills", __name__)
 @jwt_required
 def get_available_bill_periods():
     """
-    Get all distinct billing periods that have recorded expenses in the database.
+    Get all distinct billing periods that have recorded expenses in the database,
+    along with their total expense amount and expense entry count.
     Only periods from actual recorded expenses in the database are returned.
     """
+    from app.common.decimal_util import to_decimal
+
     db_periods = mongo.db.monthly_expenses.distinct("billing_period")
     periods = [p for p in db_periods if p and isinstance(p, str)]
     active_period = get_current_billing_period()
     if not periods and active_period:
         periods = [active_period]
     periods = sorted(periods, reverse=True)
+
+    period_totals = {}
+    for p in periods:
+        exps = list(mongo.db.monthly_expenses.find({"billing_period": p}, {"amount": 1}))
+        tot = sum(to_decimal(e.get("amount", 0)) for e in exps)
+        period_totals[p] = {
+            "total_amount": float(tot),
+            "formatted_amount": f"₹ {float(tot):,.2f}",
+            "expense_count": len(exps)
+        }
+
     return success_response({
         "periods": periods,
-        "active_period": active_period
+        "active_period": active_period,
+        "period_totals": period_totals
     })
 
 @bills_bp.route("/split", methods=["GET"])

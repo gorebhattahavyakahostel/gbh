@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { 
-  Send, X, Calendar, CheckCircle2, AlertCircle, Loader2, FileText, Mail, ShieldCheck, Database
+  Send, X, Calendar, CheckCircle2, AlertCircle, Loader2, FileText, Mail, ShieldCheck, Database, Receipt
 } from 'lucide-react';
 import api from '../api/client';
 import { formatMonthYear } from '../utils/dateFormat';
 
 export default function SendExpensesModal({ isOpen, onClose, onSent, isLocked }) {
   const [dbPeriods, setDbPeriods] = useState([]);
+  const [periodTotals, setPeriodTotals] = useState({});
   const [activePeriod, setActivePeriod] = useState('');
   const [selectedPeriod, setSelectedPeriod] = useState('');
   const [loadingPeriods, setLoadingPeriods] = useState(false);
@@ -14,7 +15,7 @@ export default function SendExpensesModal({ isOpen, onClose, onSent, isLocked })
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 
-  // Fetch distinct billing periods from recorded expenses in the database
+  // Fetch distinct billing periods and expense totals from recorded database expenses
   useEffect(() => {
     if (!isOpen) return;
 
@@ -29,8 +30,10 @@ export default function SendExpensesModal({ isOpen, onClose, onSent, isLocked })
         if (res.data.success) {
           const periods = res.data.data.periods || [];
           const actPeriod = res.data.data.active_period || '';
+          const totals = res.data.data.period_totals || {};
           setDbPeriods(periods);
           setActivePeriod(actPeriod);
+          setPeriodTotals(totals);
 
           // Default selection: active/current month if in database, otherwise the latest recorded expense period
           if (actPeriod && periods.includes(actPeriod)) {
@@ -52,6 +55,8 @@ export default function SendExpensesModal({ isOpen, onClose, onSent, isLocked })
   }, [isOpen]);
 
   if (!isOpen) return null;
+
+  const currentSummary = periodTotals[selectedPeriod] || null;
 
   const handleSend = async () => {
     if (!selectedPeriod) {
@@ -155,29 +160,48 @@ export default function SendExpensesModal({ isOpen, onClose, onSent, isLocked })
                   disabled={isSending}
                   className="w-full pl-3.5 pr-8 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition-colors cursor-pointer disabled:opacity-60"
                 >
-                  {dbPeriods.map((p) => (
-                    <option key={p} value={p}>
-                      {formatMonthYear(p)} {p === activePeriod ? '(Current Month)' : ''}
-                    </option>
-                  ))}
+                  {dbPeriods.map((p) => {
+                    const info = periodTotals[p];
+                    const amtStr = info ? ` — ₹ ${Number(info.total_amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}` : '';
+                    return (
+                      <option key={p} value={p}>
+                        {formatMonthYear(p)} {p === activePeriod ? '(Current Month)' : ''}{amtStr}
+                      </option>
+                    );
+                  })}
                 </select>
               </div>
             )}
 
             <p className="text-[11px] text-slate-400 mt-1 flex items-center gap-1">
-              <Database className="w-3 h-3" />
+              <Database className="w-3 h-3 text-blue-600" />
               <span>Loaded directly from expense split records in the database. Default is set to current month ({formatMonthYear(activePeriod || '2026-11')}).</span>
             </p>
           </div>
 
-          {/* Summary Card */}
-          <div className="p-4 bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-800/60 rounded-2xl space-y-2">
+          {/* Summary Card with Total Amount */}
+          <div className="p-4 bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-800/60 rounded-2xl space-y-2.5">
             <div className="flex items-center justify-between text-slate-700 dark:text-slate-300">
               <span className="font-medium flex items-center gap-1.5">
                 <Calendar className="w-3.5 h-3.5 text-blue-600" /> Target Period:
               </span>
               <span className="font-bold text-blue-700 dark:text-blue-300 text-sm">
                 {formatMonthYear(selectedPeriod) || '—'}
+              </span>
+            </div>
+
+            {/* Total Amount of Expenses for Selected Month */}
+            <div className="flex items-center justify-between p-2.5 bg-white dark:bg-slate-900/80 rounded-xl border border-blue-200/60 dark:border-blue-800/40">
+              <div>
+                <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 uppercase tracking-wider">
+                  <Receipt className="w-3.5 h-3.5 text-emerald-600" /> Total Month Expenses
+                </span>
+                <span className="text-[10px] text-slate-400 font-normal">
+                  {currentSummary?.expense_count ? `${currentSummary.expense_count} recorded expenses in DB` : 'Recorded expenses in DB'}
+                </span>
+              </div>
+              <span className="font-black text-emerald-600 dark:text-emerald-400 text-base">
+                ₹ {Number(currentSummary?.total_amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
               </span>
             </div>
 
