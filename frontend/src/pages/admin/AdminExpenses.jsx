@@ -33,7 +33,6 @@ export default function AdminExpenses() {
   // Add Expense by Admin Modal
   const [showAddModal, setShowAddModal] = useState(false);
   const [newExpDate, setNewExpDate] = useState('2026-11-29');
-  const [newRoom, setNewRoom] = useState('206');
   const [newCategory, setNewCategory] = useState('Provisions');
   const [newDesc, setNewDesc] = useState('');
   const [newAmount, setNewAmount] = useState('');
@@ -41,6 +40,16 @@ export default function AdminExpenses() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [addError, setAddError] = useState('');
   const [addSuccess, setAddSuccess] = useState('');
+
+  // Edit Expense by Admin Modal
+  const [editExpense, setEditExpense] = useState(null);
+  const [editCategory, setEditCategory] = useState('');
+  const [editDesc, setEditDesc] = useState('');
+  const [editAmount, setEditAmount] = useState('');
+  const [editReason, setEditReason] = useState('');
+  const [editError, setEditError] = useState('');
+  const [editSuccess, setEditSuccess] = useState('');
+  const [isEditing, setIsEditing] = useState(false);
 
   const fetchCategories = async () => {
     try {
@@ -88,9 +97,8 @@ export default function AdminExpenses() {
 
     const formData = new FormData();
     formData.append('expense_date', newExpDate);
-    formData.append('room_number', newRoom);
     formData.append('category', newCategory);
-    formData.append('description', newDesc);
+    formData.append('description', newDesc.trim() || newCategory);
     formData.append('amount', newAmount);
     if (newBill) {
       formData.append('bill_file', newBill);
@@ -115,6 +123,36 @@ export default function AdminExpenses() {
       setAddError(err.response?.data?.error || 'Failed to record expense.');
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handleAdminEditExpense = async (e) => {
+    e.preventDefault();
+    setEditError('');
+    setEditSuccess('');
+    if (!editReason.trim()) {
+      setEditError('Mandatory reason is required for administrative audit tracking.');
+      return;
+    }
+    setIsEditing(true);
+    try {
+      const res = await api.put(`/expenses/${editExpense.id}`, {
+        category: editCategory,
+        description: editDesc.trim() || editCategory,
+        amount: parseFloat(editAmount),
+        reason: editReason.trim()
+      });
+      if (res.data.success) {
+        setEditSuccess('Expense record successfully updated.');
+        fetchExpenses();
+        setTimeout(() => {
+          setEditExpense(null);
+          setIsEditing(false);
+        }, 1200);
+      }
+    } catch (err) {
+      setEditError(err.response?.data?.error || 'Failed to update expense record.');
+      setIsEditing(false);
     }
   };
 
@@ -337,6 +375,21 @@ export default function AdminExpenses() {
                     <td className="py-3 px-4 text-right">
                       <div className="flex items-center justify-end gap-1.5">
                         <button
+                          onClick={() => {
+                            setEditExpense(e);
+                            setEditCategory(e.category);
+                            setEditDesc(e.description || '');
+                            setEditAmount(e.amount);
+                            setEditReason('');
+                            setEditError('');
+                            setEditSuccess('');
+                          }}
+                          className="p-1.5 text-slate-500 hover:text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/40 rounded-lg transition-colors"
+                          title="Edit Expense Record"
+                        >
+                          <Edit className="w-4 h-4 inline" />
+                        </button>
+                        <button
                           onClick={() => downloadReceipt(e.id)}
                           className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/40 rounded-lg transition-colors"
                           title="Download Official Voucher / Receipt PDF"
@@ -373,29 +426,16 @@ export default function AdminExpenses() {
             {addSuccess && <div className="p-3 bg-emerald-50 text-emerald-600 text-xs rounded-xl">{addSuccess}</div>}
 
             <form onSubmit={handleAdminAddExpense} className="space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-500 font-semibold mb-1">Expense Date</label>
-                  <input
-                    type="date"
-                    required
-                    value={newExpDate}
-                    onChange={(e) => setNewExpDate(e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-xl"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-500 font-semibold mb-1">Mess Room</label>
-                  <select
-                    value={newRoom}
-                    onChange={(e) => setNewRoom(e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-xl"
-                  >
-                    {STANDARD_ROOMS.map((r) => (
-                      <option key={r} value={r}>Room {r}</option>
-                    ))}
-                  </select>
-                </div>
+              <div>
+                <label className="block text-slate-500 font-semibold mb-1">Expense Date</label>
+                <input
+                  type="date"
+                  required
+                  value={newExpDate}
+                  onChange={(e) => setNewExpDate(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl"
+                />
+                <p className="text-[10px] text-slate-400 mt-1">Automatically assigned to current active mess room.</p>
               </div>
 
               <div>
@@ -403,7 +443,7 @@ export default function AdminExpenses() {
                 <select
                   value={newCategory}
                   onChange={(e) => setNewCategory(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-xl"
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl"
                 >
                   {categories.map((c) => (
                     <option key={c} value={c}>{c}</option>
@@ -412,14 +452,13 @@ export default function AdminExpenses() {
               </div>
 
               <div>
-                <label className="block text-slate-500 font-semibold mb-1">Description / Particulars</label>
+                <label className="block text-slate-500 font-semibold mb-1">Description / Particulars (Optional)</label>
                 <input
                   type="text"
-                  required
-                  placeholder="e.g. 50kg Rice, 10kg Dal grocery procurement"
+                  placeholder="e.g. 50kg Rice, 10kg Dal (Optional)"
                   value={newDesc}
                   onChange={(e) => setNewDesc(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-xl"
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl"
                 />
               </div>
 
@@ -432,7 +471,7 @@ export default function AdminExpenses() {
                   placeholder="3450.00"
                   value={newAmount}
                   onChange={(e) => setNewAmount(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-xl font-bold"
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl font-bold"
                 />
               </div>
 
@@ -451,7 +490,7 @@ export default function AdminExpenses() {
                   type="button"
                   disabled={isSubmitting}
                   onClick={() => setShowAddModal(false)}
-                  className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-xl"
+                  className="px-4 py-2 text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl"
                 >
                   Cancel
                 </button>
@@ -461,6 +500,101 @@ export default function AdminExpenses() {
                   className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl"
                 >
                   {isSubmitting ? 'Recording...' : 'Record Expense'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Admin Edit Expense Modal */}
+      {editExpense && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 max-w-md w-full border border-slate-200 dark:border-slate-800 shadow-xl space-y-4">
+            <div className="flex items-center gap-2">
+              <Edit className="w-5 h-5 text-amber-500" />
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">Edit Mess Expense (Admin)</h3>
+            </div>
+
+            {editError && <div className="p-3 bg-rose-50 text-rose-600 text-xs rounded-xl">{editError}</div>}
+            {editSuccess && <div className="p-3 bg-emerald-50 text-emerald-600 text-xs rounded-xl">{editSuccess}</div>}
+
+            <form onSubmit={handleAdminEditExpense} className="space-y-3 text-xs">
+              <div>
+                <label className="block text-slate-500 font-semibold mb-1">Expense Date</label>
+                <input
+                  type="text"
+                  disabled
+                  value={editExpense.expense_date}
+                  className="w-full px-3 py-2 bg-slate-100 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-slate-500 font-semibold mb-1">Category</label>
+                <select
+                  value={editCategory}
+                  onChange={(e) => setEditCategory(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl"
+                >
+                  {categories.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-slate-500 font-semibold mb-1">Description / Particulars (Optional)</label>
+                <input
+                  type="text"
+                  value={editDesc}
+                  onChange={(e) => setEditDesc(e.target.value)}
+                  placeholder="e.g. 50kg Rice (Optional)"
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl"
+                />
+              </div>
+
+              <div>
+                <label className="block text-slate-500 font-semibold mb-1">Amount (INR)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  required
+                  value={editAmount}
+                  onChange={(e) => setEditAmount(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="block text-slate-500 font-semibold mb-1">
+                  Reason for Modification <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Mandatory audit justification (e.g. Supplier invoice revision)"
+                  value={editReason}
+                  onChange={(e) => setEditReason(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={isEditing}
+                  onClick={() => setEditExpense(null)}
+                  className="px-4 py-2 text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isEditing}
+                  className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white font-semibold rounded-xl"
+                >
+                  {isEditing ? 'Updating...' : 'Save Changes'}
                 </button>
               </div>
             </form>

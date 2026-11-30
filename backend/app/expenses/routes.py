@@ -84,20 +84,22 @@ def add_expense():
     active_room = get_current_active_room_info()
     current_period = get_current_billing_period()
 
-    room_number = user.get("assigned_room")
-    if user["role"] == "admin":
-        room_number = request.form.get("room_number") or (active_room.get("room_number") if active_room else None)
-        if not room_number:
-            return error_response("Room number required.", 400)
-        room_number = int(room_number)
+    data_payload = request.form if request.form else (request.get_json(silent=True) or {})
 
-    expense_date_str = request.form.get("expense_date", "").strip()
-    category = request.form.get("category", "").strip()
-    description = request.form.get("description", "").strip()
-    amount_str = request.form.get("amount", "").strip()
+    active_room_no = active_room.get("room_number") if active_room else 206
+    raw_room = data_payload.get("room_number") or user.get("assigned_room") or active_room_no or 206
+    try:
+        room_number = int(raw_room)
+    except (ValueError, TypeError):
+        room_number = int(active_room_no or 206)
 
-    if not all([expense_date_str, category, description, amount_str]):
-        return error_response("Expense date, category, description, and amount are required.", 400)
+    expense_date_str = str(data_payload.get("expense_date", "")).strip()
+    category = str(data_payload.get("category", "")).strip()
+    description = str(data_payload.get("description", "")).strip() or category
+    amount_str = str(data_payload.get("amount", "")).strip()
+
+    if not all([expense_date_str, category, amount_str]):
+        return error_response("Expense date, category, and amount are required.", 400)
 
     try:
         exp_date = parse_date(expense_date_str)
@@ -106,7 +108,7 @@ def add_expense():
 
     # Server-side validation: Must belong to active billing period
     if user["role"] == "admin":
-        expense_period = request.form.get("billing_period") or exp_date.strftime("%Y-%m")
+        expense_period = data_payload.get("billing_period") or exp_date.strftime("%Y-%m")
     else:
         expense_period = current_period
         if not is_date_in_period(exp_date, current_period):

@@ -43,6 +43,23 @@ export default function ReductionHistory() {
     }
   };
 
+  const handleModificationResponse = async (requestId, action) => {
+    setActionError('');
+    setActionSuccess('');
+    try {
+      const res = await api.post(`/reductions/${requestId}/modification-response`, {
+        action,
+        remarks: action === 'approve' ? 'Approved by student' : 'Declined by student'
+      });
+      if (res.data.success) {
+        setActionSuccess(action === 'approve' ? 'Proposed modification approved! Schedule updated.' : 'Modification declined.');
+        fetchReductions();
+      }
+    } catch (err) {
+      setActionError(err.response?.data?.error || `Failed to ${action} modification.`);
+    }
+  };
+
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-[400px]">
@@ -102,19 +119,51 @@ export default function ReductionHistory() {
                     </td>
                     <td className="py-3 px-3">
                       <StatusBadge status={r.status} />
+                      {r.modification_status === 'pending_student_approval' && (
+                        <div className="mt-1">
+                          <span className="inline-block px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
+                            Modification Pending
+                          </span>
+                          {r.proposed_modification && (
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                              Proposed: {r.proposed_modification.from_date} &rarr; {r.proposed_modification.to_date} ({r.proposed_modification.total_days}d)
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </td>
                     <td className="py-3 px-3 text-xs text-slate-500 dark:text-slate-400 italic">
                       {r.remarks || '—'}
+                      {r.proposed_modification?.remarks && (
+                        <div className="text-amber-600 dark:text-amber-400 mt-1 font-sans not-italic text-[11px]">
+                          Admin note: "{r.proposed_modification.remarks}"
+                        </div>
+                      )}
                     </td>
                     <td className="py-3 px-3 text-right">
-                      {r.status === 'pending' && (
+                      {r.modification_status === 'pending_student_approval' ? (
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            onClick={() => handleModificationResponse(r.id, 'approve')}
+                            className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors"
+                          >
+                            Approve
+                          </button>
+                          <button
+                            onClick={() => handleModificationResponse(r.id, 'reject')}
+                            className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800 text-xs font-semibold rounded-lg transition-colors"
+                          >
+                            Reject
+                          </button>
+                        </div>
+                      ) : r.status === 'pending' ? (
                         <button
                           onClick={() => handleCancel(r.id)}
                           className="px-3 py-1 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 text-xs font-semibold rounded-lg transition-colors"
                         >
                           Cancel
                         </button>
-                      )}
+                      ) : null}
                     </td>
                   </tr>
                 ))}

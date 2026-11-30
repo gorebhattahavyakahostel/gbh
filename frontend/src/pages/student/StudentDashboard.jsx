@@ -104,6 +104,31 @@ export default function StudentDashboard() {
         </div>
       </div>
 
+      {/* Pending Reduction Modification Banner */}
+      {recent_reductions?.some((r) => r.modification_status === 'pending_student_approval') && (
+        <div className="p-4 bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/60 rounded-3xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300 rounded-2xl shrink-0">
+              <AlertCircle className="w-5 h-5" />
+            </div>
+            <div>
+              <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                Reduction Modification Pending Your Approval
+              </h4>
+              <p className="text-xs text-slate-600 dark:text-slate-300">
+                The hostel administration proposed an adjustment to your leave dates. Review and approve or decline.
+              </p>
+            </div>
+          </div>
+          <Link
+            to="/notifications"
+            className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs rounded-xl text-center shrink-0 shadow-xs transition-colors"
+          >
+            Review in Notifications &rarr;
+          </Link>
+        </div>
+      )}
+
       {/* Date Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         <StatCard
@@ -196,6 +221,11 @@ export default function StudentDashboard() {
                       </td>
                       <td className="py-3 px-3 text-center">
                         <StatusBadge status={r.status} />
+                        {r.modification_status === 'pending_student_approval' && (
+                          <span className="block mt-1 text-[10px] text-amber-600 dark:text-amber-400 font-bold">
+                            Action Req.
+                          </span>
+                        )}
                       </td>
                     </tr>
                   ))}

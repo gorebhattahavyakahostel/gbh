@@ -7,10 +7,19 @@ from flask import current_app
 from app.config import Config
 from app.extensions import mongo
 
-def create_in_app_notification(recipient_email: str, recipient_role: str, title: str, message: str, category: str = "general"):
+def create_in_app_notification(
+    recipient_email: str,
+    recipient_role: str,
+    title: str,
+    message: str,
+    category: str = "general",
+    reduction_id: str = None,
+    action_required: bool = False,
+    proposed_modification: dict = None
+):
     """Store an in-app notification for the user."""
     try:
-        mongo.db.notifications.insert_one({
+        doc = {
             "recipient_email": recipient_email,
             "recipient_role": recipient_role,
             "title": title,
@@ -18,7 +27,14 @@ def create_in_app_notification(recipient_email: str, recipient_role: str, title:
             "category": category,
             "is_read": False,
             "created_at": datetime.now(timezone.utc)
-        })
+        }
+        if reduction_id:
+            doc["reduction_id"] = reduction_id
+        if action_required:
+            doc["action_required"] = action_required
+        if proposed_modification:
+            doc["proposed_modification"] = proposed_modification
+        mongo.db.notifications.insert_one(doc)
     except Exception as e:
         print(f"[NOTIFICATION ERROR] Failed to create in-app notification: {e}")
 

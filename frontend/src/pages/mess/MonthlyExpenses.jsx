@@ -308,13 +308,12 @@ export default function MonthlyExpenses() {
               </div>
 
               <div>
-                <label className="block text-slate-500 font-semibold mb-1">Description</label>
+                <label className="block text-slate-500 font-semibold mb-1">Description (Optional)</label>
                 <input
                   type="text"
-                  required
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder="e.g. 50kg Rice, 10kg Toor Dal"
+                  placeholder="e.g. 50kg Rice, 10kg Toor Dal (Optional)"
                   className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-xl"
                 />
               </div>
