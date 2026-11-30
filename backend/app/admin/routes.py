@@ -22,24 +22,39 @@ def get_admin_dashboard():
     """Admin Master Dashboard Aggregates."""
     current_period = get_current_billing_period()
     active_room = get_current_active_room_info()
+    active_room_no = int(active_room["room_number"]) if active_room and active_room.get("room_number") else None
 
     total_students = mongo.db.students.count_documents({})
     active_students = mongo.db.students.count_documents({"account_status": "active"})
     total_rooms = mongo.db.rooms.count_documents({})
 
-    approved_docs = list(mongo.db.reductions.find({"billing_period": current_period, "status": "approved"}))
+    active_red_query = {"billing_period": current_period}
+    if active_room_no:
+        if active_room_no == 206:
+            active_red_query["$or"] = [
+                {"mess_room_number": 206},
+                {"mess_room_number": {"$exists": False}}
+            ]
+        else:
+            active_red_query["mess_room_number"] = active_room_no
+
+    approved_docs = list(mongo.db.reductions.find(dict(active_red_query, status="approved")))
     approved_days = sum(r.get("total_days", 0) for r in approved_docs)
     approved_reductions = len(approved_docs)
 
-    rejected_docs = list(mongo.db.reductions.find({"billing_period": current_period, "status": "rejected"}))
+    rejected_docs = list(mongo.db.reductions.find(dict(active_red_query, status="rejected")))
     rejected_days = sum(r.get("total_days", 0) for r in rejected_docs)
     rejected_reductions = len(rejected_docs)
 
-    pending_docs = list(mongo.db.reductions.find({"billing_period": current_period, "status": "pending"}))
+    pending_docs = list(mongo.db.reductions.find(dict(active_red_query, status="pending")))
     pending_days = sum(r.get("total_days", 0) for r in pending_docs)
     pending_reductions = len(pending_docs)
 
-    expenses = list(mongo.db.monthly_expenses.find({"billing_period": current_period}))
+    active_exp_query = {"billing_period": current_period}
+    if active_room_no:
+        active_exp_query["room_number"] = active_room_no
+
+    expenses = list(mongo.db.monthly_expenses.find(active_exp_query))
     expense_count = len(expenses)
     monthly_expenses_sum = sum((to_decimal(e.get("amount")) for e in expenses), Decimal("0.00"))
 

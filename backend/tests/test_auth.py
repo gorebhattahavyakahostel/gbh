@@ -79,10 +79,10 @@ def test_mess_recovery_dual_student_success(client):
     assert init_res.status_code == 200
     session_id = init_res.get_json()["data"]["session_id"]
 
-    # Send OTPs using two distinct students residing in Room 206
-    students_in_room = list(mongo.db.students.find({"hostel_room_number": {"$in": [206, "206"]}}))
-    s1_id = students_in_room[0]["student_id"] if len(students_in_room) > 0 else "GBH-2026-041"
-    s2_id = students_in_room[1]["student_id"] if len(students_in_room) > 1 else "GBH-2026-042"
+    # Send OTPs using two distinct ACTIVE students residing in Room 206
+    students_in_room = list(mongo.db.students.find({"hostel_room_number": 206, "account_status": "active"}))
+    s1_id = students_in_room[0]["student_id"] if len(students_in_room) > 0 else "GBH-2026-042"
+    s2_id = students_in_room[1]["student_id"] if len(students_in_room) > 1 else "GBH-2026-043"
 
     send_res = client.post("/api/v1/auth/mess-recovery/send-otps", json={
         "session_id": session_id,

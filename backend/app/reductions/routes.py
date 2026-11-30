@@ -3,7 +3,7 @@ from flask import Blueprint, request, g
 from app.extensions import mongo
 from app.config import Config
 from app.common.response import success_response, error_response
-from app.common.auth_middleware import jwt_required, require_active_mess_room, roles_required
+from app.common.auth_middleware import jwt_required, require_active_mess_room, roles_required, get_current_active_room_info
 from app.common.timezone import parse_date, is_date_in_period, get_current_billing_period, calculate_in_between_days, calculate_inclusive_days
 from app.audit.service import log_audit_event
 from app.notifications.service import send_email, get_base_email_template, create_in_app_notification
@@ -130,10 +130,14 @@ def apply_reduction():
             )
 
     now_utc = datetime.now(timezone.utc)
+    active_room = get_current_active_room_info()
+    mess_room_number = int(active_room["room_number"]) if active_room and active_room.get("room_number") else None
+
     reduction_doc = {
         "student_id": student_id,
         "student_name": student["name"],
         "hostel_room_number": student.get("hostel_room_number"),
+        "mess_room_number": mess_room_number,
         "billing_period": current_period,
         "from_date": from_date_str,
         "to_date": to_date_str,
@@ -233,11 +237,38 @@ def list_all_reductions():
     List reductions for Active Mess Representative or Admin.
     Can filter by status, billing period, and student.
     """
+    user = g.current_user
     period = request.args.get("period", get_current_billing_period())
     status = request.args.get("status")
     query = {"billing_period": period}
     if status:
         query["status"] = status
+
+    # Mess representative sees only reductions submitted for their active room's term
+    if user.get("role") == "mess_representative":
+        assigned_room = int(user.get("assigned_room")) if user.get("assigned_room") else None
+        if assigned_room:
+            if assigned_room == 206:
+                query["$or"] = [
+                    {"mess_room_number": 206},
+                    {"mess_room_number": {"$exists": False}}
+                ]
+            else:
+                query["mess_room_number"] = assigned_room
+    elif user.get("role") == "admin":
+        room_req = request.args.get("room_number")
+        if room_req:
+            try:
+                r_num = int(room_req)
+                if r_num == 206:
+                    query["$or"] = [
+                        {"mess_room_number": 206},
+                        {"mess_room_number": {"$exists": False}}
+                    ]
+                else:
+                    query["mess_room_number"] = r_num
+            except (ValueError, TypeError):
+                pass
 
     reductions_list = list(mongo.db.reductions.find(query).sort("submitted_at", -1))
     return success_response(reductions_list)

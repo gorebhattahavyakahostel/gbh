@@ -20,24 +20,38 @@ def get_mess_dashboard():
     active_room = get_current_active_room_info()
     current_period = get_current_billing_period()
     room_number = user.get("assigned_room") or (active_room.get("room_number") if active_room else None)
+    room_no_int = int(room_number) if room_number else None
 
     # Aggregates
     total_active_students = mongo.db.students.count_documents({"account_status": "active"})
     
-    approved_docs = list(mongo.db.reductions.find({"billing_period": current_period, "status": "approved"}))
+    red_query = {"billing_period": current_period}
+    if room_no_int:
+        if room_no_int == 206:
+            red_query["$or"] = [
+                {"mess_room_number": 206},
+                {"mess_room_number": {"$exists": False}}
+            ]
+        else:
+            red_query["mess_room_number"] = room_no_int
+
+    approved_docs = list(mongo.db.reductions.find(dict(red_query, status="approved")))
     approved_days = sum(r.get("total_days", 0) for r in approved_docs)
     approved_reductions = len(approved_docs)
 
-    rejected_docs = list(mongo.db.reductions.find({"billing_period": current_period, "status": "rejected"}))
+    rejected_docs = list(mongo.db.reductions.find(dict(red_query, status="rejected")))
     rejected_days = sum(r.get("total_days", 0) for r in rejected_docs)
     rejected_reductions = len(rejected_docs)
 
-    pending_docs = list(mongo.db.reductions.find({"billing_period": current_period, "status": "pending"}))
+    pending_docs = list(mongo.db.reductions.find(dict(red_query, status="pending")))
     pending_days = sum(r.get("total_days", 0) for r in pending_docs)
     pending_reductions = len(pending_docs)
 
     # Expenses
-    expenses = list(mongo.db.monthly_expenses.find({"billing_period": current_period, "room_number": int(room_number)}))
+    exp_query = {"billing_period": current_period}
+    if room_no_int:
+        exp_query["room_number"] = room_no_int
+    expenses = list(mongo.db.monthly_expenses.find(exp_query))
     total_expense_entries = len(expenses)
     total_monthly_expenses = sum((to_decimal(e.get("amount")) for e in expenses), Decimal("0.00"))
     uploaded_bills_count = sum(1 for e in expenses if e.get("attachment"))
@@ -51,8 +65,8 @@ def get_mess_dashboard():
     handover_status = latest_rotation.get("status") if latest_rotation else "not_initiated"
 
     # Recent activities
-    recent_reductions = list(mongo.db.reductions.find({"billing_period": current_period}).sort("submitted_at", -1).limit(5))
-    recent_expenses = list(mongo.db.monthly_expenses.find({"billing_period": current_period, "room_number": int(room_number)}).sort("created_at", -1).limit(5))
+    recent_reductions = list(mongo.db.reductions.find(red_query).sort("submitted_at", -1).limit(5))
+    recent_expenses = list(mongo.db.monthly_expenses.find(exp_query).sort("created_at", -1).limit(5))
 
     return success_response({
         "current_active_room": room_number,
