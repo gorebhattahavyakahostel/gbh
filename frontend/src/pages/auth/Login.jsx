@@ -43,12 +43,6 @@ export default function Login() {
     }
   };
 
-  const setPreset = (presetEmail, presetPwd) => {
-    setEmail(presetEmail);
-    setPassword(presetPwd);
-    setError('');
-  };
-
   return (
     <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-4 relative">
       <button
@@ -139,38 +133,8 @@ export default function Login() {
           </button>
         </form>
 
-        {/* Quick Demo Presets */}
-        <div className="mt-8 pt-6 border-t border-slate-200 dark:border-slate-800">
-          <p className="text-xs font-semibold uppercase tracking-wider text-slate-400 text-center mb-3">
-            Quick Fill Accounts
-          </p>
-          <div className="grid grid-cols-3 gap-2">
-            <button
-              type="button"
-              onClick={() => setPreset('admin@gbh.local', 'Admin@GBH2026!')}
-              className="px-2 py-1.5 text-xs font-medium rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200"
-            >
-              Admin
-            </button>
-            <button
-              type="button"
-              onClick={() => setPreset('messroom206@ghb.com', 'MessRep@206!')}
-              className="px-2 py-1.5 text-xs font-medium rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950 dark:hover:bg-emerald-900 text-emerald-800 dark:text-emerald-300"
-            >
-              Mess Rep (206)
-            </button>
-            <button
-              type="button"
-              onClick={() => setPreset('shriaigal@gmail.com', 'Student@GBH2026!')}
-              className="px-2 py-1.5 text-xs font-medium rounded-lg bg-blue-50 hover:bg-blue-100 dark:bg-blue-950 dark:hover:bg-blue-900 text-blue-800 dark:text-blue-300"
-            >
-              Student
-            </button>
-          </div>
-        </div>
-
         {/* Special Mess Account Recovery Link */}
-        <div className="mt-6 text-center text-xs text-slate-500 dark:text-slate-400">
+        <div className="mt-8 text-center text-xs text-slate-500 dark:text-slate-400">
           Mess Representative?{' '}
           <Link to="/mess-recovery" className="font-semibold text-blue-600 dark:text-blue-400 hover:underline">
             Recover Mess Password (Dual-Student OTP)
