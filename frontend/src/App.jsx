@@ -38,6 +38,7 @@ import AdminReports from './pages/admin/AdminReports';
 import AdminBillSplit from './pages/admin/AdminBillSplit';
 import AdminAuditLogs from './pages/admin/AdminAuditLogs';
 import AdminSettings from './pages/admin/AdminSettings';
+import AdminManagement from './pages/admin/AdminManagement';
 
 // Common Pages
 import NotificationsPage from './pages/common/NotificationsPage';
@@ -273,6 +274,14 @@ export default function App() {
               element={
                 <ProtectedRoute allowedRoles={['admin']}>
                   <AdminSettings />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/admins"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminManagement />
                 </ProtectedRoute>
               }
             />

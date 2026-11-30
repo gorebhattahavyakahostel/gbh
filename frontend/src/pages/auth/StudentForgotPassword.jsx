@@ -66,9 +66,9 @@ export default function StudentForgotPassword() {
           <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-blue-100 dark:bg-blue-900 text-blue-600 dark:text-blue-400 mb-3">
             <KeyRound className="w-6 h-6" />
           </div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Student Password Recovery</h1>
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Account Password Recovery</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            {step === 1 ? 'Enter your registered email to receive an OTP' : 'Enter the OTP and set your new password'}
+            {step === 1 ? 'Enter your registered email or administrator ID to receive an OTP' : 'Enter the OTP and set your new password'}
           </p>
         </div>
 
@@ -118,7 +118,7 @@ export default function StudentForgotPassword() {
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="student@gbh.local"
+                  placeholder="name@gmail.com or admin@ghb.admin"
                   className="w-full pl-11 pr-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>

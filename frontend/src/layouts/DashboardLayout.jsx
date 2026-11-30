@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { 
   Building2, Users, FileText, Receipt, ArrowLeftRight, Bell, Settings, 
   LogOut, Sun, Moon, Menu, X, Shield, Calendar, UserCheck, CheckCircle2, AlertTriangle, Calculator,
-  Lock, Unlock, Send, Loader2
+  Lock, Unlock, Send, Loader2, UserPlus
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
@@ -128,6 +128,7 @@ export default function DashboardLayout({ children }) {
       { name: 'Bill Split Sheet', path: '/admin/bill-split', icon: Calculator },
       { name: 'Reports & Exports', path: '/admin/reports', icon: FileText },
       { name: 'Audit Logs', path: '/admin/audit-logs', icon: Shield },
+      { name: 'Admins', path: '/admin/admins', icon: UserPlus },
       { name: 'Settings', path: '/admin/settings', icon: Settings },
       { name: 'Notifications', path: '/notifications', icon: Bell },
     ];

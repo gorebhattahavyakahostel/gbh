@@ -82,7 +82,8 @@ def export_bill_sheet_pdf():
     period = request.args.get("period", "").strip() or get_current_billing_period()
     data = calculate_monthly_bill_split(period)
     
-    pdf_bytes = generate_bill_sheet_pdf(data)
+    pdf_res = generate_bill_sheet_pdf(data)
+    pdf_bytes = pdf_res.getvalue() if hasattr(pdf_res, 'getvalue') else pdf_res
     
     response = make_response(pdf_bytes)
     response.headers["Content-Type"] = "application/pdf"

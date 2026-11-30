@@ -9,6 +9,10 @@ from app.common.timezone import get_current_billing_period
 from app.common.decimal_util import to_decimal, format_inr
 from app.audit.service import log_audit_event
 
+import re
+from app.common.security import hash_password
+from app.config import Config
+
 admin_bp = Blueprint("admin", __name__)
 
 @admin_bp.route("/dashboard", methods=["GET"])
@@ -105,7 +109,7 @@ def get_settings():
         return error_response("Settings not initialized.", 500)
     # Ensure no secrets or passwords leaked
     safe_cfg = {
-        "hostel_name": cfg.get("hostel_name", "Govt Boys Hostel (GBH)"),
+        "hostel_name": cfg.get("hostel_name", "Gorebhatta Havyaka Hostel (GBH)"),
         "institution_name": cfg.get("institution_name", ""),
         "contact_email": cfg.get("contact_email", ""),
         "contact_phone": cfg.get("contact_phone", ""),
@@ -243,5 +247,156 @@ def get_email_logs():
         if "timestamp" in l and isinstance(l["timestamp"], datetime):
             l["timestamp"] = l["timestamp"].isoformat()
     return success_response({"logs": logs})
+
+@admin_bp.route("/admins", methods=["GET"])
+@jwt_required
+@roles_required("admin")
+def get_admins():
+    """Retrieve all administrator accounts."""
+    admins = list(mongo.db.users.find({"role": "admin"}, {"password_hash": 0}).sort("created_at", -1))
+    for a in admins:
+        a["_id"] = str(a["_id"])
+        if "created_at" in a and isinstance(a["created_at"], datetime):
+            a["created_at"] = a["created_at"].isoformat()
+    return success_response({"admins": admins})
+
+@admin_bp.route("/admins", methods=["POST"])
+@jwt_required
+@roles_required("admin")
+def add_admin():
+    """
+    Create a new administrator account.
+    Supports creating an admin from a registered student or an external individual.
+    Automatically provisions login email in the format: {cleaned_name}@ghb.admin
+    Preserves original contact email for OTP notifications and password recovery.
+    """
+    data = request.get_json(silent=True) or {}
+    source = data.get("source", "student")
+    password = data.get("password", "").strip()
+
+    if not password or len(password) < 8:
+        return error_response("Password is required and must be at least 8 characters long.", 400)
+
+    student = None
+    if source == "student":
+        student_id = data.get("student_id", "").strip()
+        if not student_id:
+            return error_response("Please select a student from the registered roster.", 400)
+        
+        # Search student by student_id or _id
+        try:
+            student = mongo.db.students.find_one({"$or": [{"student_id": student_id}, {"_id": ObjectId(student_id)}]})
+        except Exception:
+            student = mongo.db.students.find_one({"student_id": student_id})
+        
+        if not student:
+            return error_response("Selected student was not found in the roster.", 404)
+
+        name = student.get("name", "").strip()
+        original_email = student.get("email", "").strip().lower()
+        phone = student.get("mobile", "").strip()
+        cleaned_name = re.sub(r"[^a-zA-Z0-9]", "", name).lower()
+        login_email = f"{cleaned_name}@ghb.admin"
+    elif source == "other":
+        name = data.get("name", "").strip()
+        original_email = data.get("email", "").strip().lower()
+        phone = data.get("phone", "").strip()
+        if not name or not original_email:
+            return error_response("Full Name and Contact Email are required for external administrators.", 400)
+        
+        cleaned_name = re.sub(r"[^a-zA-Z0-9]", "", name).lower()
+        custom_login = data.get("login_email", "").strip().lower()
+        if custom_login and "@" in custom_login:
+            login_email = custom_login
+        else:
+            login_email = f"{cleaned_name}@ghb.admin"
+    else:
+        return error_response("Invalid source type. Must be 'student' or 'other'.", 400)
+
+    # Check if this admin login email already exists
+    existing = mongo.db.users.find_one({"email": login_email})
+    if existing:
+        return error_response(f"An administrator account with login ID '{login_email}' already exists.", 409)
+
+    now_utc = datetime.now(timezone.utc)
+    new_admin_doc = {
+        "email": login_email,
+        "original_email": original_email,
+        "phone": phone,
+        "name": name,
+        "role": "admin",
+        "password_hash": hash_password(password),
+        "is_active": True,
+        "email_verified": True,
+        "is_student_admin": (source == "student"),
+        "student_id": student.get("student_id") if student else None,
+        "created_at": now_utc,
+        "updated_at": now_utc
+    }
+    insert_res = mongo.db.users.insert_one(new_admin_doc)
+
+    log_audit_event(
+        actor=g.current_user["email"],
+        actor_role="admin",
+        action="ADMIN_ACCOUNT_CREATED",
+        target_type="user",
+        target_id=str(insert_res.inserted_id),
+        new_values={
+            "login_email": login_email,
+            "original_email": original_email,
+            "name": name,
+            "is_student_admin": (source == "student")
+        },
+        ip_address=request.remote_addr or ""
+    )
+
+    created_admin = {
+        "_id": str(insert_res.inserted_id),
+        "name": name,
+        "email": login_email,
+        "original_email": original_email,
+        "phone": phone,
+        "role": "admin",
+        "is_student_admin": (source == "student"),
+        "student_id": student.get("student_id") if student else None,
+        "created_at": now_utc.isoformat()
+    }
+    return success_response(created_admin, f"Administrator account successfully created with login ID '{login_email}'.")
+
+@admin_bp.route("/admins/<admin_id>", methods=["DELETE"])
+@jwt_required
+@roles_required("admin")
+def delete_admin(admin_id):
+    """Delete an administrator account, protecting master admin and self-deletion."""
+    try:
+        user = mongo.db.users.find_one({"_id": ObjectId(admin_id), "role": "admin"})
+    except Exception:
+        user = mongo.db.users.find_one({"email": admin_id, "role": "admin"})
+
+    if not user:
+        return error_response("Administrator account not found.", 404)
+
+    # Protect self-deletion
+    if str(user["_id"]) == str(g.current_user["id"]) or user.get("email") == g.current_user["email"]:
+        return error_response("You cannot delete your own active administrator account.", 400)
+
+    # Protect primary master administrator
+    if user.get("email") == "admin@gbh.local":
+        return error_response("The primary system administrator account cannot be deleted.", 400)
+
+    mongo.db.users.delete_one({"_id": user["_id"]})
+
+    log_audit_event(
+        actor=g.current_user["email"],
+        actor_role="admin",
+        action="ADMIN_ACCOUNT_DELETED",
+        target_type="user",
+        target_id=str(user["_id"]),
+        previous_values={"email": user.get("email"), "name": user.get("name")},
+        ip_address=request.remote_addr or ""
+    )
+
+    return success_response(None, f"Administrator '{user.get('email')}' has been removed.")
+
 
 
