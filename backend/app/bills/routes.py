@@ -3,7 +3,7 @@ from app.common.response import success_response, error_response
 from app.common.auth_middleware import jwt_required, roles_required
 from app.common.timezone import get_current_billing_period, is_valid_period
 from app.extensions import mongo
-from app.bills.service import calculate_monthly_bill_split
+from app.bills.service import get_bill_split, freeze_bill_split, is_period_frozen
 from app.reports.generator import generate_bill_sheet_pdf, generate_student_monthly_bill_pdf
 from app.notifications.service import send_email, get_base_email_template, create_in_app_notification, esc
 from app.audit.service import log_audit_event
@@ -62,7 +62,7 @@ def get_monthly_bill_split():
     period = _requested_period(request.args.get("period"))
     if not period:
         return _invalid_period()
-    data = calculate_monthly_bill_split(period)
+    data = get_bill_split(period)
     return success_response(data)
 
 @bills_bp.route("/my-bill", methods=["GET"])
@@ -78,7 +78,7 @@ def get_my_bill():
         return _invalid_period()
     requested_student_id = request.args.get("student_id", "").strip()
 
-    data = calculate_monthly_bill_split(period)
+    data = get_bill_split(period)
 
     target_email = user["email"]
     target_student_id = user.get("student_id")
@@ -130,7 +130,7 @@ def export_bill_sheet_pdf():
     period = _requested_period(request.args.get("period"))
     if not period:
         return _invalid_period()
-    data = calculate_monthly_bill_split(period)
+    data = get_bill_split(period)
     
     pdf_res = generate_bill_sheet_pdf(data)
     pdf_bytes = pdf_res.getvalue() if hasattr(pdf_res, 'getvalue') else pdf_res
@@ -160,7 +160,8 @@ def send_monthly_expenses_bills():
     if not period:
         return _invalid_period()
 
-    bill_split = calculate_monthly_bill_split(period)
+    # Freeze the month first: every student receives, and will later see, exactly these numbers
+    bill_split = freeze_bill_split(period, g.current_user["email"])
     students = bill_split.get("students", [])
     summary = bill_split.get("summary", {})
     payment_rules = bill_split.get("payment_rules", {})
@@ -279,7 +280,42 @@ def send_monthly_expenses_bills():
 
     return success_response({
         "period": period,
+        "frozen": True,
         "sent_count": sent_count,
         "failed_count": failed_count,
         "total_students": len(students)
     }, f"Monthly expenses statements successfully dispatched to {sent_count} students with attached PDF bills.")
+
+
+@bills_bp.route("/<period>/reopen", methods=["POST"])
+@jwt_required
+@roles_required("admin")
+def reopen_bill_period(period):
+    """
+    Unfreeze a month whose bills were already sent, so corrections (expenses, absences,
+    residents) are reflected again. The next dispatch freezes the corrected bills.
+    """
+    if not is_valid_period(period):
+        return _invalid_period()
+    if not is_period_frozen(period):
+        return error_response(f"Bills for {period} have not been sent, so there is nothing to reopen.", 400)
+    data = request.get_json(silent=True) or {}
+    reason = str(data.get("reason") or "").strip()
+    if not reason:
+        return error_response("A reason is required to reopen a month whose bills were already sent.", 400)
+
+    snapshot = mongo.db.bill_snapshots.find_one({"period": period})
+    mongo.db.bill_snapshots.delete_one({"period": period})
+    log_audit_event(
+        actor=g.current_user["email"],
+        actor_role="admin",
+        action="BILL_PERIOD_REOPENED",
+        target_type="bills",
+        target_id=period,
+        previous_values={"frozen_at": snapshot.get("frozen_at"), "frozen_by": snapshot.get("frozen_by"),
+                         "sum_mess_bills": snapshot.get("data", {}).get("summary", {}).get("sum_mess_bills")},
+        remarks=reason,
+        ip_address=request.remote_addr or ""
+    )
+    return success_response({"period": period, "frozen": False},
+                            f"Bills for {period} reopened. Re-send them to students after making corrections.")

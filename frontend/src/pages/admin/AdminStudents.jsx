@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Users, UserPlus, Search, Edit, Trash2, FileText, CheckCircle2, AlertCircle } from 'lucide-react';
 import api from '../../api/client';
 import StatusBadge from '../../components/common/StatusBadge';
+import { formatDate } from '../../utils/date';
 
 // joining_date and monthly_rent are omitted on purpose: the server defaults them to today's
 // date (IST) and the room's rent. They used to be hidden, hard-coded '2026-11-01' and '3500.00'.
@@ -28,6 +29,8 @@ export default function AdminStudents() {
   const [editMobile, setEditMobile] = useState('');
   const [editRent, setEditRent] = useState('');
   const [editStatus, setEditStatus] = useState('active');
+  const [editRoom, setEditRoom] = useState('');
+  const [editVacatedOn, setEditVacatedOn] = useState('');
   const [adminRemarks, setAdminRemarks] = useState('');
 
   // Admin Delete Student
@@ -108,6 +111,9 @@ export default function AdminStudents() {
         mobile: editMobile,
         monthly_rent: editRent,
         account_status: editStatus,
+        hostel_room_number: editRoom,
+        // '' clears a leaving date entered by mistake
+        vacated_on: editVacatedOn,
         remarks: adminRemarks || 'Administrative profile modification by Warden'
       });
       if (res.data.success) {
@@ -176,7 +182,14 @@ export default function AdminStudents() {
                   <td className="py-3 px-4 font-semibold text-slate-800 dark:text-slate-200">{s.name}</td>
                   <td className="py-3 px-4 text-slate-500">{s.email}</td>
                   <td className="py-3 px-4 text-slate-600 dark:text-slate-300">{s.mobile}</td>
-                  <td className="py-3 px-4 font-semibold">Room {s.hostel_room_number}</td>
+                  <td className="py-3 px-4 font-semibold">
+                    Room {s.hostel_room_number}
+                    {s.vacated_on && (
+                      <span className="block text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                        Left {formatDate(s.vacated_on)}
+                      </span>
+                    )}
+                  </td>
                   <td className="py-3 px-4 font-bold">₹ {s.monthly_rent}</td>
                   <td className="py-3 px-4">
                     <StatusBadge status={s.account_status} />
@@ -191,6 +204,8 @@ export default function AdminStudents() {
                           setEditMobile(s.mobile);
                           setEditRent(s.monthly_rent);
                           setEditStatus(s.account_status);
+                          setEditRoom(s.hostel_room_number ?? '');
+                          setEditVacatedOn(s.vacated_on ? String(s.vacated_on).slice(0, 10) : '');
                           setAdminRemarks('');
                           setError('');
                           setSuccess('');
@@ -306,6 +321,33 @@ export default function AdminStudents() {
                   </select>
                 </div>
               </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-500 font-semibold mb-1">Room No</label>
+                  <input
+                    type="number"
+                    min="1"
+                    required
+                    value={editRoom}
+                    onChange={(e) => setEditRoom(e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-500 font-semibold mb-1">Left hostel on</label>
+                  <input
+                    type="date"
+                    value={editVacatedOn}
+                    onChange={(e) => setEditVacatedOn(e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-xl"
+                  />
+                </div>
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                Moving rooms switches the student to the new room's rent (custom rents are kept).
+                A student who leaves is billed for food and common charges up to and including the
+                leaving day, pays no advance rent that month, and drops off the next month's bill.
+              </p>
               <div>
                 <label className="block text-slate-500 font-semibold mb-1">Admin Audit Remarks</label>
                 <input

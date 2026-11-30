@@ -135,6 +135,9 @@ export default function SendExpensesModal({ isOpen, onClose, onSent, isLocked })
           <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
             Choose the month from the recorded expenses in the database to calculate verified student bill splits and email detailed statements with PDF bills.
           </p>
+          <p className="text-[11px] text-amber-700 dark:text-amber-300 leading-relaxed">
+            Sending makes the month's bills final: its expenses and absences can't change afterwards unless the Admin reopens the month.
+          </p>
 
           {/* Month / Billing Period Select Tag */}
           <div className="space-y-1.5">

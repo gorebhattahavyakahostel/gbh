@@ -14,6 +14,17 @@ from app.common.security import generate_otp, hash_otp, verify_otp_hash, check_o
 from app.common.settings import get_min_reduction_days
 from app.audit.service import log_audit_event
 from app.notifications.service import send_email, get_base_email_template, send_activation_email, esc
+from app.bills.service import student_month_days
+
+# Activation tokens never leave the server in student listings
+STUDENT_SECRET_FIELDS = {"activation_token": 0, "activation_token_expires": 0}
+
+def room_rent(room_no):
+    """The room's rent: Admin-configured, else Rs 2000 for Room 301 and Rs 1200 otherwise."""
+    room = mongo.db.rooms.find_one({"room_number": room_no}) or {}
+    if room.get("monthly_rent") is not None:
+        return to_decimal(room["monthly_rent"])
+    return Decimal("2000.00") if room_no == 301 else Decimal("1200.00")
 
 def _parse_rent(value):
     """Return a non-negative Decimal rent, or None if the value is not a valid amount."""
@@ -85,7 +96,10 @@ def get_student_dashboard():
             rejected_days += days
             rejected_count += 1
 
-    remaining_billable_days = max(0, total_calendar_days - approved_days)
+    # Use exactly the bill's day counting (joining/leaving dates, absences spanning months)
+    month_days = student_month_days(student, selected_period)
+    approved_days = month_days["absence_days"]
+    remaining_billable_days = month_days["days_present"]
 
     # Fetch available periods for student dropdown
     student_periods = mongo.db.reductions.distinct("billing_period", {"student_id": student_id})
@@ -158,7 +172,7 @@ def list_students():
     if status:
         query["account_status"] = status
 
-    students = list(mongo.db.students.find(query).sort("student_id", 1))
+    students = list(mongo.db.students.find(query, STUDENT_SECRET_FIELDS).sort("student_id", 1))
     return success_response(students)
 
 @students_bp.route("/<student_id>", methods=["GET"])
@@ -169,7 +183,7 @@ def get_student_profile(student_id):
     if user["role"] == "student" and user.get("student_id") != student_id:
         return error_response("Forbidden: You can only view your own profile.", 403)
 
-    student = mongo.db.students.find_one({"student_id": student_id})
+    student = mongo.db.students.find_one({"student_id": student_id}, STUDENT_SECRET_FIELDS)
     if not student:
         return error_response("Student not found.", 404)
 
@@ -210,8 +224,7 @@ def create_student():
     if monthly_rent in (None, ""):
         # Default to the room's rent (Admin-configured, else Rs 1200 / Rs 2000 for Room 301).
         # A hard-coded 3500 default overrode the room rent in every new student's bill.
-        room = mongo.db.rooms.find_one({"room_number": room_no}) or {}
-        monthly_rent = room.get("monthly_rent") if room.get("monthly_rent") is not None else ("2000.00" if room_no == 301 else "1200.00")
+        monthly_rent = room_rent(room_no)
     rent = _parse_rent(monthly_rent)
     if rent is None:
         return error_response("Invalid monthly rent amount.", 400)
@@ -395,14 +408,49 @@ def update_student(student_id):
         updates["mobile"] = new_mobile
     if data.get("hostel_room_number") not in (None, ""):
         try:
-            updates["hostel_room_number"] = int(data["hostel_room_number"])
+            requested_room = int(data["hostel_room_number"])
         except (TypeError, ValueError):
             return error_response("Invalid room number.", 400)
+        if requested_room <= 0:
+            return error_response("Invalid room number.", 400)
+        if str(requested_room) != str(student.get("hostel_room_number")):
+            updates["hostel_room_number"] = requested_room
     if data.get("monthly_rent") not in (None, ""):
         rent = _parse_rent(data["monthly_rent"])
         if rent is None:
             return error_response("Invalid monthly rent amount.", 400)
         updates["monthly_rent"] = to_decimal128(rent)
+
+    # Rent goes by the room the student lives in when the bill is made: a room change picks up
+    # the new room's rent, unless the student pays a custom rent (e.g. Rs 0 for mess-only members).
+    old_room = student.get("hostel_room_number")
+    new_room = updates.get("hostel_room_number")
+    if new_room is not None and str(new_room) != str(old_room):
+        current_rent = student.get("monthly_rent")
+        pays_room_rent = current_rent is None or to_decimal(current_rent) == room_rent(int(old_room or 0))
+        submitted_rent = updates.get("monthly_rent")
+        if pays_room_rent and (submitted_rent is None or current_rent is None or
+                               to_decimal(submitted_rent) == to_decimal(current_rent)):
+            updates["monthly_rent"] = to_decimal128(room_rent(new_room))
+
+    # Leaving the hostel: billed for the month they leave (no advance rent), dropped afterwards
+    if "vacated_on" in data:
+        raw_vacated = str(data.get("vacated_on") or "").strip()
+        if raw_vacated:
+            try:
+                left_on = parse_date(raw_vacated)
+            except ValueError:
+                return error_response("Invalid leaving date. Expected YYYY-MM-DD.", 400)
+            try:
+                joined_on = parse_date(str(student.get("joining_date") or "")[:10])
+            except ValueError:
+                joined_on = None
+            if joined_on and left_on < joined_on:
+                return error_response("The leaving date cannot be before the joining date.", 400)
+            if raw_vacated != student.get("vacated_on"):
+                updates["vacated_on"] = raw_vacated
+        elif student.get("vacated_on"):
+            updates["vacated_on"] = None
     new_status = data.get("account_status")
     # An e-mail change resets the account to pending_activation for self-verification instead
     if not email_updated and new_status is not None and new_status != student.get("account_status"):

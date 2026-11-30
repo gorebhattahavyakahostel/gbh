@@ -512,12 +512,13 @@ def test_only_the_student_can_accept_a_modification_inside_the_month(client):
     admin = token_for(client, *ADMIN)
     period = get_current_billing_period()
     year, month = (int(p) for p in period.split("-"))
-    next_period = f"{year + 1}-01" if month == 12 else f"{year}-{month + 1:02d}"
+    previous_period = f"{year - 1}-12" if month == 1 else f"{year}-{month - 1:02d}"
     request_id = client.post("/api/v1/reductions/apply", headers=auth(aarav), json={
         "from_date": f"{period}-10", "to_date": f"{period}-15", "reason": "Symposium",
     }).get_json()["data"]["request_id"]
 
-    outside = {"from_date": f"{period}-20", "to_date": f"{next_period}-05", "remarks": "Shift"}
+    # The absence may continue into later months, but must still start in its own month
+    outside = {"from_date": f"{previous_period}-20", "to_date": f"{period}-05", "remarks": "Shift"}
     assert client.put(f"/api/v1/reductions/{request_id}/admin-modify", headers=auth(admin), json=outside).status_code == 400
 
     inside = {"from_date": f"{period}-16", "to_date": f"{period}-21", "remarks": "Shift"}

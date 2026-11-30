@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { 
   Receipt, Download, Search, CheckCircle2, AlertCircle, 
-  Utensils, Users, Home, Calculator, FileSpreadsheet 
+  Utensils, Users, Home, Calculator, FileSpreadsheet, Lock
 } from 'lucide-react';
 import api from '../../api/client';
-import { formatMonthYear } from '../../utils/dateFormat';
-import { currentMonthISO } from '../../utils/date';
+import { formatMonthYear, formatDateTime } from '../../utils/dateFormat';
+import { currentMonthISO, formatDate } from '../../utils/date';
 
 export default function MessBillSplit() {
   // Real months from the server (these used to be hard-coded to '2026-11')
@@ -78,6 +78,10 @@ export default function MessBillSplit() {
 
   const summary = data?.summary;
   const students = data?.students || [];
+  // Like the official sheet, totals add the unrounded bills (= the month's expenses)
+  const sheetMessTotal = summary?.sheet_mess_total ?? summary?.sum_mess_bills;
+  const sheetGrandTotal = summary?.sheet_grand_total ?? summary?.grand_total_payable;
+  const inr = (v, digits = 0) => (v ?? 0).toLocaleString('en-IN', { minimumFractionDigits: digits, maximumFractionDigits: 2 });
 
   const filteredStudents = students.filter(s => 
     s.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -133,6 +137,16 @@ export default function MessBillSplit() {
         </div>
       )}
 
+      {!loading && data?.frozen && (
+        <div className="p-4 bg-indigo-50 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800 rounded-2xl flex items-center gap-2 text-xs text-indigo-700 dark:text-indigo-300">
+          <Lock className="w-4 h-4 shrink-0" />
+          <span>
+            <b>Bills sent — figures are final.</b> Sent {formatDateTime(data.frozen_at)}. Expenses and absences for
+            this month can no longer change; only the Admin can reopen it for corrections.
+          </span>
+        </div>
+      )}
+
       {loading ? (
         <div className="flex items-center justify-center min-h-[350px]">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
@@ -179,7 +193,8 @@ export default function MessBillSplit() {
             <div className="flex items-center gap-2">
               <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
               <span>
-                <b>Calculation Verified:</b> Sum of student mess bills (₹{summary?.sum_mess_bills?.toLocaleString('en-IN')}) reconciles with recorded monthly expenses (₹{summary?.grand_total_expenses?.toLocaleString('en-IN')}).
+                <b>Calculation Verified:</b> Sheet mess total ₹{inr(sheetMessTotal, 2)} equals recorded monthly expenses (₹{inr(summary?.grand_total_expenses, 2)}).
+                Students pay whole-rupee bills: ₹{inr(summary?.sum_mess_bills)} collected for mess.
               </span>
             </div>
             <span className="font-semibold text-emerald-700 dark:text-emerald-300">
@@ -234,9 +249,12 @@ export default function MessBillSplit() {
                       </td>
                       <td className="py-2.5 px-3 font-semibold text-slate-700 dark:text-slate-300">
                         Room {s.hostel_room_number}
+                        {s.vacated_on && (
+                          <span className="block text-[10px] font-medium text-amber-600">Left {formatDate(s.vacated_on)}</span>
+                        )}
                       </td>
                       <td className="py-2.5 px-3 text-center font-bold text-slate-900 dark:text-white">
-                        {s.days_present} <span className="text-[10px] text-slate-400 font-normal">/ {s.days_in_month}</span>
+                        {s.days_present} <span className="text-[10px] text-slate-400 font-normal">/ {s.resident_days ?? s.days_in_month}</span>
                       </td>
                       <td className="py-2.5 px-3 text-right text-slate-600 dark:text-slate-300">
                         ₹ {s.food_cost.toFixed(2)}
@@ -256,6 +274,25 @@ export default function MessBillSplit() {
                     </tr>
                   ))}
                 </tbody>
+                <tfoot>
+                  <tr className="border-t-2 border-slate-900 dark:border-white font-bold bg-slate-50 dark:bg-slate-800/80">
+                    <td className="py-3 px-3">TOTAL</td>
+                    <td className="py-3 px-3">{students.length} Residents</td>
+                    <td className="py-3 px-3">—</td>
+                    <td className="py-3 px-3 text-center">{data.total_student_days} d</td>
+                    <td className="py-3 px-3 text-right">₹ {inr(summary?.total_food_cost)}</td>
+                    <td className="py-3 px-3 text-right">₹ {inr(summary?.total_common_cost)}</td>
+                    <td className="py-3 px-3 text-right font-black text-blue-600">₹ {inr(sheetMessTotal)}</td>
+                    <td className="py-3 px-3 text-right">₹ {inr(summary?.sum_rent_bills)}</td>
+                    <td className="py-3 px-3 text-right font-black text-emerald-600">₹ {inr(sheetGrandTotal)}</td>
+                  </tr>
+                  <tr className="text-[11px] text-slate-500">
+                    <td className="py-2 px-3" colSpan={6}>Collected (whole-rupee bills)</td>
+                    <td className="py-2 px-3 text-right font-semibold">₹ {inr(summary?.sum_mess_bills)}</td>
+                    <td className="py-2 px-3 text-right font-semibold">₹ {inr(summary?.sum_rent_bills)}</td>
+                    <td className="py-2 px-3 text-right font-semibold">₹ {inr(summary?.grand_total_payable)}</td>
+                  </tr>
+                </tfoot>
               </table>
             </div>
           </div>
