@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Calendar, AlertCircle, CheckCircle2, Clock } from 'lucide-react';
 import api from '../../api/client';
@@ -10,7 +10,18 @@ export default function ApplyReduction() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [loading, setLoading] = useState(false);
+  // Minimum duration is an Admin setting; 4 days is only the fallback until it loads
+  const [minDays, setMinDays] = useState(4);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    api.get('/students/me/dashboard')
+      .then((res) => {
+        const configured = res.data?.data?.metrics?.min_reduction_days;
+        if (configured) setMinDays(configured);
+      })
+      .catch(() => {});
+  }, []);
 
   // Calculate inclusive calendar days: (toDate - fromDate) + 1
   let calculatedDays = 0;
@@ -28,8 +39,8 @@ export default function ApplyReduction() {
     setError('');
     setSuccess('');
 
-    if (calculatedDays < 4) {
-      setError('Minimum reduction duration is 4 continuous calendar days.');
+    if (calculatedDays < minDays) {
+      setError(`Minimum reduction duration is ${minDays} continuous calendar days.`);
       return;
     }
 
@@ -61,7 +72,7 @@ export default function ApplyReduction() {
           <div>
             <h1 className="text-xl font-bold text-slate-900 dark:text-white">Apply for Mess Reduction</h1>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Business Rule: Must belong to current month with minimum 4 continuous calendar days
+              Business Rule: Must belong to current month with minimum {minDays} continuous calendar days
             </p>
           </div>
         </div>
@@ -115,11 +126,11 @@ export default function ApplyReduction() {
               <span>Calculated Total Duration:</span>
             </div>
             <div className="text-right">
-              <span className={`text-lg font-bold ${calculatedDays >= 4 ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-white'}`}>
+              <span className={`text-lg font-bold ${calculatedDays >= minDays ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-white'}`}>
                 {calculatedDays} Days
               </span>
-              {calculatedDays > 0 && calculatedDays < 4 && (
-                <p className="text-[11px] text-rose-500">Minimum 4 continuous days required</p>
+              {calculatedDays > 0 && calculatedDays < minDays && (
+                <p className="text-[11px] text-rose-500">Minimum {minDays} continuous days required</p>
               )}
             </div>
           </div>
@@ -140,7 +151,7 @@ export default function ApplyReduction() {
 
           <button
             type="submit"
-            disabled={loading || calculatedDays < 4}
+            disabled={loading || calculatedDays < minDays}
             className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl text-sm shadow-md transition-colors disabled:opacity-50"
           >
             {loading ? 'Submitting...' : 'Submit Reduction Request'}

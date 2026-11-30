@@ -13,12 +13,12 @@ export default function StudentForgotPassword() {
   const [success, setSuccess] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  const [activationToken, setActivationToken] = useState('');
+  const [activationNotice, setActivationNotice] = useState('');
 
   const handleRequestOtp = async (e) => {
     e.preventDefault();
     setError('');
-    setActivationToken('');
+    setActivationNotice('');
     setLoading(true);
     try {
       const res = await api.post('/auth/student/forgot-password', { email });
@@ -30,10 +30,13 @@ export default function StudentForgotPassword() {
       }
     } catch (err) {
       const errData = err.response?.data;
-      if (errData?.errors?.pending_activation && errData?.errors?.activation_token) {
-        setActivationToken(errData.errors.activation_token);
+      if (errData?.errors?.pending_activation) {
+        // Never-activated account: the server e-mails a fresh activation link (it no longer
+        // hands the secret activation token to whoever typed the address).
+        setActivationNotice(errData.error);
+      } else {
+        setError(errData?.error || err.message || 'Failed to dispatch OTP.');
       }
-      setError(errData?.error || err.message || 'Failed to dispatch OTP.');
     } finally {
       setLoading(false);
     }
@@ -78,16 +81,13 @@ export default function StudentForgotPassword() {
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>{error}</span>
             </div>
-            {activationToken && (
-              <div className="pt-2 border-t border-rose-200/60 dark:border-rose-800/60">
-                <Link
-                  to={`/activate?token=${activationToken}`}
-                  className="inline-flex items-center justify-center w-full py-2 px-3 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg text-xs transition-colors shadow-sm"
-                >
-                  Click Here to Activate Account & Set Password &rarr;
-                </Link>
-              </div>
-            )}
+          </div>
+        )}
+
+        {activationNotice && (
+          <div className="mb-4 p-3.5 bg-blue-50 dark:bg-blue-950 border border-blue-200 dark:border-blue-800 rounded-xl text-sm text-blue-700 dark:text-blue-300 flex items-start gap-2">
+            <Mail className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{activationNotice} Open the link in that e-mail to verify your account and set your password.</span>
           </div>
         )}
 

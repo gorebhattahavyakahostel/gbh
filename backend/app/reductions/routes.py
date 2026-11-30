@@ -1,12 +1,12 @@
 from datetime import datetime, timezone
 from flask import Blueprint, request, g
 from app.extensions import mongo
-from app.config import Config
 from app.common.response import success_response, error_response
 from app.common.auth_middleware import jwt_required, require_active_mess_room
 from app.common.timezone import parse_date, is_date_in_period, get_current_billing_period, calculate_inclusive_days
+from app.common.settings import get_min_reduction_days
 from app.audit.service import log_audit_event
-from app.notifications.service import send_email, get_base_email_template, create_in_app_notification
+from app.notifications.service import send_email, get_base_email_template, create_in_app_notification, esc
 
 reductions_bp = Blueprint("reductions", __name__)
 
@@ -56,11 +56,12 @@ def apply_reduction():
             400
         )
 
-    # Inclusive calendar days calculation
+    # Inclusive calendar days calculation (minimum is the Admin setting, env value as fallback)
     total_days = calculate_inclusive_days(from_d, to_d)
-    if total_days < Config.MIN_REDUCTION_DAYS:
+    min_days = get_min_reduction_days()
+    if total_days < min_days:
         return error_response(
-            f"Minimum reduction duration is {Config.MIN_REDUCTION_DAYS} continuous calendar days. "
+            f"Minimum reduction duration is {min_days} continuous calendar days. "
             f"Requested duration is {total_days} days.",
             400
         )
@@ -144,6 +145,10 @@ def get_my_reductions():
 def cancel_reduction(request_id):
     """Student cancels their own pending reduction request."""
     user = g.current_user
+    # Reps/Admins decide requests through /decision; this endpoint used to let them
+    # cancel any student's request without remarks.
+    if user["role"] != "student":
+        return error_response("Forbidden: Only the student who applied can cancel a reduction request.", 403)
     from bson import ObjectId
     try:
         obj_id = ObjectId(request_id)
@@ -155,7 +160,7 @@ def cancel_reduction(request_id):
         return error_response("Reduction request not found.", 404)
 
     # Data ownership check
-    if user["role"] == "student" and req_doc["student_id"] != user.get("student_id"):
+    if req_doc["student_id"] != user.get("student_id"):
         return error_response("Forbidden: You cannot cancel another student's request.", 403)
 
     if req_doc["status"] != "pending":
@@ -187,7 +192,7 @@ def list_all_reductions():
     List reductions for Active Mess Representative or Admin.
     Can filter by status, billing period, and student.
     """
-    period = request.args.get("period", get_current_billing_period())
+    period = request.args.get("period") or get_current_billing_period()
     status = request.args.get("status")
     query = {"billing_period": period}
     if status:
@@ -230,6 +235,11 @@ def decide_reduction(request_id):
     if req_doc["status"] not in ["pending", "approved", "rejected"]:
         return error_response(f"Cannot update reduction request with status '{req_doc['status']}'.", 400)
 
+    # The active room manages its own billing month only; changing past months' decisions
+    # would silently invalidate handover reports the Warden already approved.
+    if user["role"] == "mess_representative" and req_doc.get("billing_period") != get_current_billing_period():
+        return error_response("Reductions from a closed billing period can only be changed by the Admin.", 403)
+
     now_utc = datetime.now(timezone.utc)
     mongo.db.reductions.update_one({"_id": obj_id}, {
         "$set": {
@@ -264,9 +274,9 @@ def decide_reduction(request_id):
             "reduction"
         )
         email_body = f"""
-        <p>Dear {req_doc['student_name']},</p>
-        <p>Your reduction request from <strong>{req_doc['from_date']} to {req_doc['to_date']}</strong> ({req_doc['total_days']} days) has been <strong>{action.upper()}</strong>.</p>
-        <p><strong>Remarks:</strong> {remarks or 'None'}</p>
+        <p>Dear {esc(req_doc['student_name'])},</p>
+        <p>Your reduction request from <strong>{esc(req_doc['from_date'])} to {esc(req_doc['to_date'])}</strong> ({req_doc['total_days']} days) has been <strong>{action.upper()}</strong>.</p>
+        <p><strong>Remarks:</strong> {esc(remarks) if remarks else 'None'}</p>
         <p><strong>Processed by:</strong> {user['role'].replace('_', ' ').title()}</p>
         """
         send_email(student_user["email"], f"Reduction Request {action.capitalize()}", get_base_email_template(f"Reduction {action.capitalize()}", email_body))

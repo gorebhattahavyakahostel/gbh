@@ -3,6 +3,16 @@ import { Users, UserPlus, Search, Edit, Trash2, FileText, CheckCircle2, AlertCir
 import api from '../../api/client';
 import StatusBadge from '../../components/common/StatusBadge';
 
+// joining_date is omitted on purpose: the server defaults it to today's date (IST).
+// It used to be a hidden, hard-coded '2026-11-01' for every new student.
+const EMPTY_STUDENT = {
+  name: '',
+  email: '',
+  mobile: '',
+  hostel_room_number: '',
+  monthly_rent: '3500.00'
+};
+
 export default function AdminStudents() {
   const [students, setStudents] = useState([]);
   const [search, setSearch] = useState('');
@@ -10,14 +20,7 @@ export default function AdminStudents() {
 
   // Add Student
   const [showAdd, setShowAdd] = useState(false);
-  const [newStudent, setNewStudent] = useState({
-    name: '',
-    email: '',
-    mobile: '',
-    hostel_room_number: '',
-    joining_date: '2026-11-01',
-    monthly_rent: '3500.00'
-  });
+  const [newStudent, setNewStudent] = useState(EMPTY_STUDENT);
 
   // Admin Direct Edit
   const [editStudent, setEditStudent] = useState(null);
@@ -85,6 +88,7 @@ export default function AdminStudents() {
       const res = await api.post('/students', newStudent);
       if (res.data.success) {
         setSuccess(`Student created with ID ${res.data.data.student_id}. Activation email dispatched.`);
+        setNewStudent(EMPTY_STUDENT);
         fetchStudents();
         setTimeout(() => setShowAdd(false), 2000);
       }
@@ -269,11 +273,17 @@ export default function AdminStudents() {
                 </div>
                 <div>
                   <label className="block text-slate-500 font-semibold mb-1">Status</label>
+                  {/* A never-activated student has no login yet; forcing "active" stranded the account */}
                   <select
                     value={editStatus}
                     onChange={(e) => setEditStatus(e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-xl"
+                    disabled={editStudent.account_status === 'pending_activation'}
+                    title={editStudent.account_status === 'pending_activation' ? 'Status can be changed after the student activates the account' : undefined}
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-xl disabled:opacity-60"
                   >
+                    {editStudent.account_status === 'pending_activation' && (
+                      <option value="pending_activation">Pending Activation</option>
+                    )}
                     <option value="active">Active</option>
                     <option value="inactive">Inactive</option>
                   </select>

@@ -1,28 +1,40 @@
 import pytest
-import mongomock
 from app import create_app
 from app.extensions import mongo
 from app.seed import seed_database
 from app.config import Config
+from app.common.security import _rate_limit_cache
+
+
+class MockDBConfig(Config):
+    TESTING = True
+    DEBUG = False
+    # Always use an isolated in-memory database. Previously create_app() reconnected to
+    # MONGO_URI after the fixture installed mongomock, so a developer whose .env pointed at
+    # Atlas would have run these destructive tests against the real database.
+    USE_MOCK_DB = True
+    MONGO_DB_NAME = "gbh_test_db"
+
 
 @pytest.fixture(scope="session")
 def app():
-    # Force mongomock for clean isolated testing
-    mongo._client = mongomock.MongoClient()
-    mongo._db = mongo._client["gbh_test_db"]
-    mongo.is_mock = True
-    
-    flask_app = create_app()
-    flask_app.config.update({
-        "TESTING": True,
-        "DEBUG": False,
-        "SECRET_KEY": "test_secret_key",
-        "JWT_SECRET_KEY": "test_jwt_secret"
-    })
-    
+    # Never send real e-mail from tests, even when the developer's .env configures SMTP
+    # (send_email reads the class-level Config, so patch it there).
+    Config.SMTP_HOST = ""
+    flask_app = create_app(MockDBConfig)
+    assert mongo.is_mock, "Tests must run against the in-memory database"
+
     with flask_app.app_context():
         seed_database()
         yield flask_app
+
+
+@pytest.fixture(autouse=True)
+def clear_rate_limits():
+    """Login / OTP throttles are process-wide; keep tests independent of each other."""
+    _rate_limit_cache.clear()
+    yield
+    _rate_limit_cache.clear()
 
 @pytest.fixture
 def client(app):

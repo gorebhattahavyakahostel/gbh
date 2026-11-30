@@ -9,8 +9,10 @@ def create_app(config_class=Config):
     app = Flask(__name__)
     app.config.from_object(config_class)
 
-    # Initialize CORS
-    CORS(app, resources={r"/api/*": {"origins": "*"}}, supports_credentials=True)
+    # Initialize CORS (CORS_ORIGIN may be "*" or a comma-separated list of origins)
+    cors_setting = (app.config.get("CORS_ORIGIN") or "*").strip()
+    cors_origins = "*" if cors_setting == "*" else [o.strip() for o in cors_setting.split(",") if o.strip()]
+    CORS(app, resources={r"/api/*": {"origins": cors_origins}}, supports_credentials=True)
 
     # Initialize DB
     mongo.init_app(app)

@@ -36,7 +36,7 @@ export default function AdminAuditLogs() {
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-400 uppercase tracking-wider font-semibold bg-slate-50/50 dark:bg-slate-800/30">
-                <th className="py-3 px-4">Timestamp (UTC)</th>
+                <th className="py-3 px-4">Timestamp</th>
                 <th className="py-3 px-4">Actor</th>
                 <th className="py-3 px-4">Role</th>
                 <th className="py-3 px-4">Action</th>

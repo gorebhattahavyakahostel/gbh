@@ -1,4 +1,5 @@
-from datetime import datetime, date
+import calendar
+from datetime import datetime, date, timezone as dt_timezone
 import pytz
 from app.config import Config
 
@@ -11,6 +12,18 @@ def get_now_utc() -> datetime:
 def get_now_local() -> datetime:
     """Return current datetime in Asia/Kolkata timezone."""
     return datetime.now(LOCAL_TZ)
+
+def as_utc(dt):
+    """
+    Return `dt` as a timezone-aware UTC datetime.
+    PyMongo returns naive datetimes (which are always UTC) unless the client is tz_aware,
+    so values read from MongoDB must be normalised before comparing with aware datetimes.
+    """
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=dt_timezone.utc)
+    return dt.astimezone(dt_timezone.utc)
 
 def get_current_billing_period() -> str:
     """
@@ -27,6 +40,20 @@ def get_current_billing_period() -> str:
         pass
     now = get_now_local()
     return now.strftime("%Y-%m")
+
+def is_valid_period(period_str) -> bool:
+    """Check that a value is a 'YYYY-MM' billing period string."""
+    try:
+        datetime.strptime(period_str, "%Y-%m")
+        return True
+    except (TypeError, ValueError):
+        return False
+
+def get_period_bounds(period_str: str):
+    """Return (first_day, last_day) date objects for a 'YYYY-MM' billing period."""
+    year, month = (int(part) for part in period_str.split("-"))
+    last_day = calendar.monthrange(year, month)[1]
+    return date(year, month, 1), date(year, month, last_day)
 
 def parse_date(date_str: str) -> date:
     """Parse 'YYYY-MM-DD' into a date object."""

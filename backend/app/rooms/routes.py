@@ -4,7 +4,7 @@ from app.extensions import mongo
 from app.common.response import success_response, error_response
 from app.common.auth_middleware import jwt_required, roles_required
 from app.audit.service import log_audit_event
-from app.common.security import hash_password
+from app.common.security import hash_password, password_change_fields
 
 rooms_bp = Blueprint("rooms", __name__)
 
@@ -77,8 +77,9 @@ def admin_reset_mess_account(room_number):
         return error_response(f"Mess representative account for Room {room_number} not found.", 404)
 
     new_hash = hash_password(new_password)
+    # Also clears any login lockout and revokes sessions opened with the old password
     mongo.db.users.update_one({"_id": user["_id"]}, {
-        "$set": {"password_hash": new_hash, "updated_at": datetime.now(timezone.utc)}
+        "$set": password_change_fields(new_hash)
     })
 
     log_audit_event(

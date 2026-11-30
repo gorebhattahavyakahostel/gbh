@@ -3,7 +3,8 @@
 ## 1. Authentication Security
 - **Password Storage**: Argon2id hashing via `argon2-cffi` (`hasher.hash(password)`), with bcrypt fallback compatibility. Plaintext passwords are never stored or logged.
 - **Student Activation OTP Verification**: When an Admin or Mess Representative creates a student account, the student cannot simply set a password without proving identity. A cryptographically secure 6-digit OTP is dispatched to the student's registered email via SMTP. The student must verify this OTP while creating and confirming their password.
-- **Token Security**: Signed JWT (`HS256`) with configurable expiry (`JWT_EXPIRY_HOURS`), issuer binding, and verified active status from MongoDB on every request.
+- **Token Security**: Signed JWT (`HS256`) with configurable expiry (`JWT_EXPIRY_HOURS`), issuer binding, and verified active status from MongoDB on every request. Tokens issued before a password change (student reset, dual-OTP mess recovery, admin reset) are rejected.
+- **OTP Delivery**: OTPs are sent only by e-mail, never stored in plain text or copied into in-app notifications. Resends are throttled by `OTP_RESEND_COOLDOWN_SECONDS`, and every OTP allows `OTP_MAX_ATTEMPTS` guesses.
 - **Brute Force Protection**: IP and email-based rate limiting (5 failed attempts trigger a 15-minute lockout).
 
 ## 2. Server-Side Active Room Authorization

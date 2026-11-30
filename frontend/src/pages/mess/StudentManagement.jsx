@@ -3,6 +3,16 @@ import { UserPlus, Search, Shield, KeyRound, AlertCircle, CheckCircle2 } from 'l
 import api from '../../api/client';
 import StatusBadge from '../../components/common/StatusBadge';
 
+// joining_date is omitted on purpose: the server defaults it to today's date (IST).
+// It used to be a hidden, hard-coded '2026-11-01' for every new student.
+const EMPTY_STUDENT = {
+  name: '',
+  email: '',
+  mobile: '',
+  hostel_room_number: '',
+  monthly_rent: '3500.00'
+};
+
 export default function StudentManagement() {
   const [students, setStudents] = useState([]);
   const [search, setSearch] = useState('');
@@ -10,14 +20,7 @@ export default function StudentManagement() {
 
   // New Student Modal
   const [showAddModal, setShowAddModal] = useState(false);
-  const [newStudent, setNewStudent] = useState({
-    name: '',
-    email: '',
-    mobile: '',
-    hostel_room_number: '',
-    joining_date: '2026-11-01',
-    monthly_rent: '3500.00'
-  });
+  const [newStudent, setNewStudent] = useState(EMPTY_STUDENT);
   const [addError, setAddError] = useState('');
   const [addSuccess, setAddSuccess] = useState('');
 
@@ -55,6 +58,7 @@ export default function StudentManagement() {
       const res = await api.post('/students', newStudent);
       if (res.data.success) {
         setAddSuccess(`Student created with ID ${res.data.data.student_id}. Activation email dispatched.`);
+        setNewStudent(EMPTY_STUDENT);
         fetchStudents();
         setTimeout(() => setShowAddModal(false), 2000);
       }

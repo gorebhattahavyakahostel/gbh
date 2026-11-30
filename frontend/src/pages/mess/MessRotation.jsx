@@ -79,8 +79,17 @@ export default function MessRotation() {
     );
   }
 
+  // The API returns the active room's *current* cycle only. Drive the steps from its status:
+  // a rejected or superseded proposal must allow proposing again (the page used to dead-end).
   const latestRotation = statusData?.latest_rotation;
   const latestHandover = statusData?.latest_handover;
+  const rotationStatus = latestRotation?.status;
+  const canPropose = !latestRotation || !['proposed', 'handover_submitted'].includes(rotationStatus);
+  const awaitingHandover = rotationStatus === 'proposed';
+  const awaitingApproval = rotationStatus === 'handover_submitted';
+  const rejectionRemarks = rotationStatus === 'rejected'
+    ? (latestHandover?.admin_remarks || latestRotation?.remarks || 'No remarks provided.')
+    : '';
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -136,8 +145,17 @@ export default function MessRotation() {
         </div>
       </div>
 
+      {rejectionRemarks && (
+        <div className="p-4 bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 rounded-2xl text-xs text-rose-700 dark:text-rose-300 flex items-start gap-2">
+          <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>
+            <strong>The Warden rejected the previous handover.</strong> Remarks: {rejectionRemarks} Please address the remarks and propose the upcoming room again.
+          </span>
+        </div>
+      )}
+
       {/* Step 1: Propose Upcoming Room */}
-      {!latestRotation && (
+      {canPropose && (
         <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
           <h3 className="text-base font-bold text-slate-900 dark:text-white">
             Step 1: Propose Upcoming Mess Room
@@ -186,7 +204,7 @@ export default function MessRotation() {
       )}
 
       {/* Step 2: Handover Form Submission */}
-      {latestRotation && !latestHandover && (
+      {awaitingHandover && (
         <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
           <h3 className="text-base font-bold text-slate-900 dark:text-white">
             Step 2: Submit Handover Report to Admin
@@ -229,7 +247,7 @@ export default function MessRotation() {
       )}
 
       {/* Step 3: Awaiting Approval Info */}
-      {latestHandover && latestHandover.status === 'submitted' && (
+      {awaitingApproval && (
         <div className="p-6 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 rounded-3xl text-amber-800 dark:text-amber-300 space-y-2">
           <div className="flex items-center gap-2 font-bold text-sm">
             <Clock className="w-5 h-5 text-amber-600" />

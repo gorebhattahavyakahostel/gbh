@@ -1,4 +1,5 @@
 import uuid
+import secrets
 from datetime import datetime, timezone, timedelta
 from flask import Blueprint, request, g
 from app.extensions import mongo
@@ -6,12 +7,16 @@ from app.config import Config
 from app.common.response import success_response, error_response
 from app.common.security import (
     hash_password, verify_password, generate_otp, hash_otp, verify_otp_hash,
-    generate_jwt_token, check_rate_limit, reset_rate_limit
+    generate_jwt_token, check_rate_limit, reset_rate_limit, check_otp_cooldown,
+    password_change_fields
 )
 from app.common.auth_middleware import jwt_required, get_current_active_room_info
+from app.common.timezone import as_utc
 from app.common.validators import is_valid_email
 from app.audit.service import log_audit_event
-from app.notifications.service import send_email, get_base_email_template, create_in_app_notification
+from app.notifications.service import (
+    send_email, get_base_email_template, create_in_app_notification, send_activation_email, esc
+)
 
 auth_bp = Blueprint("auth", __name__)
 
@@ -35,6 +40,18 @@ def mask_name(name: str) -> str:
             masked.append(p[:2] + "*" * (len(p) - 2))
     return " ".join(masked)
 
+def otp_cooldown_error():
+    return error_response(
+        f"An OTP was sent recently. Please wait {Config.OTP_RESEND_COOLDOWN_SECONDS} seconds before requesting another.",
+        429
+    )
+
+def parse_room_number(raw):
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return None
+
 @auth_bp.route("/login", methods=["POST"])
 def login():
     data = request.get_json() or {}
@@ -54,15 +71,16 @@ def login():
         return error_response("Invalid email or password.", 401)
 
     now_utc = datetime.now(timezone.utc)
-    # Check if locked out
-    lockout = user.get("lockout_until")
+    # Check if locked out. MongoDB returns naive datetimes; comparing one with an aware
+    # datetime raised TypeError, turning every later login of a once-locked user into a 500.
+    lockout = as_utc(user.get("lockout_until"))
     if lockout and lockout > now_utc:
         return error_response("Account temporarily locked due to excessive failed attempts. Please try later.", 403)
 
     if not verify_password(user.get("password_hash", ""), password):
-        # Increment failed attempts
-        failed = user.get("failed_login_attempts", 0) + 1
-        update_data = {"failed_login_attempts": failed}
+        # Increment failed attempts (an expired lockout starts a fresh count)
+        failed = (0 if lockout else user.get("failed_login_attempts", 0)) + 1
+        update_data = {"failed_login_attempts": failed, "lockout_until": None}
         if failed >= Config.LOGIN_MAX_ATTEMPTS:
             update_data["lockout_until"] = now_utc + timedelta(minutes=Config.LOGIN_LOCKOUT_MINUTES)
         mongo.db.users.update_one({"_id": user["_id"]}, {"$set": update_data})
@@ -139,7 +157,7 @@ def login():
 @auth_bp.route("/me", methods=["GET"])
 @jwt_required
 def get_me():
-    user = mongo.db.users.find_one({"_id": mongo.db.users.find_one({"email": g.current_user["email"]})["_id"]})
+    user = mongo.db.users.find_one({"email": g.current_user["email"]})
     if not user:
         return error_response("User not found.", 404)
 
@@ -228,6 +246,9 @@ def send_activation_otp():
     if not student:
         return error_response("Invalid or expired activation link.", 400)
 
+    if not check_otp_cooldown(f"activation:{student['student_id']}"):
+        return otp_cooldown_error()
+
     session_id = str(uuid.uuid4())
     otp = generate_otp(6)
     hashed = hash_otp(otp, session_id)
@@ -246,9 +267,10 @@ def send_activation_otp():
         "created_at": now_utc
     })
 
-    # Send OTP to student email via live Gmail SMTP
+    # Send OTP to student email via live Gmail SMTP. The OTP must only ever travel by e-mail:
+    # copying it into in-app notifications let other logged-in students read it.
     html = f"""
-    <p>Hello {student['name']},</p>
+    <p>Hello {esc(student['name'])},</p>
     <p>Your GBH Hostel student profile has been registered.</p>
     <p>To verify your identity and set your account password, enter the verification OTP below:</p>
     <div class="otp-box">{otp}</div>
@@ -258,14 +280,6 @@ def send_activation_otp():
         student["email"],
         "Your Student Account Activation OTP",
         get_base_email_template("Account Activation OTP", html)
-    )
-
-    create_in_app_notification(
-        student["email"],
-        "student",
-        "Activation OTP",
-        f"Your activation OTP is {otp}",
-        "security"
     )
 
     return success_response({
@@ -300,10 +314,17 @@ def activate_student():
     if not student:
         return error_response("Invalid or expired activation link.", 400)
 
-    # Verify OTP
+    # Never let activation convert an existing admin / mess representative login
+    existing_user = mongo.db.users.find_one({"email": student["email"].lower()})
+    if existing_user and existing_user.get("role") != "student":
+        return error_response("This email address already belongs to another account. Contact hostel administration.", 409)
+
+    # Verify OTP. The OTP session must belong to the same student as the activation token;
+    # otherwise one pending student's own OTP could activate somebody else's account.
     verification = mongo.db.otp_verifications.find_one({
         "session_id": session_id,
         "purpose": "student_activation",
+        "student_id": student["student_id"],
         "is_verified": False,
         "expires_at": {"$gt": now_utc}
     })
@@ -343,14 +364,13 @@ def activate_student():
     mongo.db.users.update_one(
         {"email": student["email"].lower()},
         {"$set": {
+            **password_change_fields(password_hash),
             "email": student["email"].lower(),
-            "password_hash": password_hash,
             "role": "student",
             "student_id": student["student_id"],
             "name": student["name"],
             "is_active": True,
-            "email_verified": True,
-            "updated_at": now_utc
+            "email_verified": True
         },
         "$setOnInsert": {
             "created_at": now_utc
@@ -382,15 +402,33 @@ def student_forgot_password():
         return error_response("No registered student found with this email address.", 404)
 
     if student.get("account_status") == "pending_activation":
-        token = student.get("activation_token", "")
+        # E-mail the activation link instead of returning the secret activation token to
+        # whoever typed this address into a public form.
+        if not check_otp_cooldown(f"student_email:{email}"):
+            return otp_cooldown_error()
+        now_utc = datetime.now(timezone.utc)
+        token = student.get("activation_token")
+        token_expires = as_utc(student.get("activation_token_expires"))
+        if not token or not token_expires or token_expires <= now_utc:
+            token = secrets.token_urlsafe(32)
+            mongo.db.students.update_one({"_id": student["_id"]}, {"$set": {
+                "activation_token": token,
+                "activation_token_expires": now_utc + timedelta(days=3),
+                "updated_at": now_utc
+            }})
+        base_url = (student.get("activation_base_url") or Config.FRONTEND_URL).rstrip("/")
+        send_activation_email(student["name"], email, f"{base_url}/activate?token={token}")
         return error_response(
-            "This account was recently created and is pending initial activation.",
+            f"This account has not been activated yet. A fresh activation link has been e-mailed to {mask_email(email)}.",
             400,
-            errors={"activation_token": token, "pending_activation": True}
+            errors={"pending_activation": True}
         )
 
     if student.get("account_status") != "active":
         return error_response("This account is inactive. Please contact the hostel administration.", 403)
+
+    if not check_otp_cooldown(f"student_email:{email}"):
+        return otp_cooldown_error()
 
     session_id = str(uuid.uuid4())
     otp = generate_otp(6)
@@ -412,15 +450,12 @@ def student_forgot_password():
 
     # Send OTP email
     html_content = f"""
-    <p>Hello {student['name']},</p>
+    <p>Hello {esc(student['name'])},</p>
     <p>A password reset was requested for your GBH Student Portal account.</p>
     <div class="otp-box">{otp}</div>
     <p>This OTP is valid for <strong>{Config.OTP_EXPIRY_MINUTES} minutes</strong>. Do not share it with anyone.</p>
     """
     send_email(email, "Student Password Reset OTP", get_base_email_template("Password Reset Request", html_content))
-
-    # Also log to terminal/in-app for convenient development verification
-    create_in_app_notification(email, "student", "Password Reset OTP", f"Your password reset OTP is {otp}", "security")
 
     return success_response({
         "session_id": session_id,
@@ -464,14 +499,22 @@ def student_reset_password():
     email = verification["target_email"]
     password_hash = hash_password(new_password)
 
-    mongo.db.users.update_one(
-        {"email": email},
-        {"$set": {"password_hash": password_hash, "updated_at": now_utc}}
+    result = mongo.db.users.update_one(
+        {"email": email, "role": "student"},
+        {"$set": password_change_fields(password_hash)}
     )
+    if result.matched_count == 0:
+        return error_response("No login account exists for this student yet. Please contact hostel administration.", 404)
+
     # Invalidate OTP session
     mongo.db.otp_verifications.update_one(
         {"_id": verification["_id"]},
         {"$set": {"is_verified": True}}
+    )
+    create_in_app_notification(
+        email, "student", "Password Changed",
+        "Your password was reset with an e-mailed OTP. If this wasn't you, contact the hostel office immediately.",
+        "security"
     )
 
     log_audit_event(
@@ -501,9 +544,8 @@ def mess_recovery_initiate():
     if not room_number_raw:
         return error_response("Mess room number is required.", 400)
 
-    try:
-        room_number = int(room_number_raw)
-    except ValueError:
+    room_number = parse_room_number(room_number_raw)
+    if room_number is None:
         return error_response("Invalid room number format.", 400)
 
     # Server-side active room verification
@@ -561,12 +603,16 @@ def mess_recovery_send_otps():
     if not session_id or not room_number or not student1_id or not student2_id:
         return error_response("Session ID, room number, and both student selections are required.", 400)
 
+    room_number = parse_room_number(room_number)
+    if room_number is None:
+        return error_response("Invalid room number format.", 400)
+
     if student1_id == student2_id:
         return error_response("Security violation: Two distinct students must be selected.", 400)
 
     # Recheck active room
     active_room = get_current_active_room_info()
-    if not active_room or int(active_room.get("room_number")) != int(room_number):
+    if not active_room or int(active_room.get("room_number")) != room_number:
         return error_response("Unauthorized: Room is not currently active.", 403)
 
     # Verify session
@@ -586,6 +632,9 @@ def mess_recovery_send_otps():
 
     if not s1 or not s2:
         return error_response("One or both selected students are invalid or do not belong to this active room.", 400)
+
+    if not check_otp_cooldown(f"mess_recovery:{room_number}"):
+        return otp_cooldown_error()
 
     # Generate distinct OTPs
     otp1 = generate_otp(6)
@@ -610,14 +659,14 @@ def mess_recovery_send_otps():
 
     # Send emails to both students
     body1 = f"""
-    <p>Dear {s1['name']},</p>
+    <p>Dear {esc(s1['name'])},</p>
     <p>A password recovery procedure was initiated for <strong>Mess Room {room_number}</strong>.</p>
     <p>Your verification OTP is:</p>
     <div class="otp-box">{otp1}</div>
     <p>This OTP will expire in <strong>{Config.OTP_EXPIRY_MINUTES} minutes</strong>. Provide this OTP only to authorized mess representatives.</p>
     """
     body2 = f"""
-    <p>Dear {s2['name']},</p>
+    <p>Dear {esc(s2['name'])},</p>
     <p>A password recovery procedure was initiated for <strong>Mess Room {room_number}</strong>.</p>
     <p>Your verification OTP is:</p>
     <div class="otp-box">{otp2}</div>
@@ -652,9 +701,13 @@ def mess_recovery_verify():
     if len(new_password) < 8:
         return error_response("Password must be at least 8 characters long.", 400)
 
+    room_number = parse_room_number(room_number)
+    if room_number is None:
+        return error_response("Invalid room number format.", 400)
+
     # Recheck active room
     active_room = get_current_active_room_info()
-    if not active_room or int(active_room.get("room_number")) != int(room_number):
+    if not active_room or int(active_room.get("room_number")) != room_number:
         return error_response("Unauthorized: Room is not currently active.", 403)
 
     now_utc = datetime.now(timezone.utc)
@@ -691,9 +744,10 @@ def mess_recovery_verify():
         return error_response("Mess account not found for this room.", 404)
 
     new_hash = hash_password(new_password)
+    # password_change_fields also revokes every session opened with the old password
     mongo.db.users.update_one(
         {"_id": rep_user["_id"]},
-        {"$set": {"password_hash": new_hash, "updated_at": now_utc}}
+        {"$set": password_change_fields(new_hash)}
     )
 
     # Invalidate session
@@ -712,7 +766,7 @@ def mess_recovery_verify():
         ip_address=request.remote_addr or ""
     )
 
-    # Notify students and Admin
-    create_in_app_notification("admin@gbh.local", "admin", "Mess Password Reset", f"Room {room_number} password was reset via dual OTP verification.", "security")
+    # Notify all admins (role broadcast)
+    create_in_app_notification(None, "admin", "Mess Password Reset", f"Room {room_number} password was reset via dual OTP verification.", "security")
 
     return success_response(None, f"Password for Mess Room {room_number} has been reset successfully. You can now log in.")

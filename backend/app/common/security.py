@@ -43,13 +43,13 @@ def verify_otp_hash(otp: str, session_id: str, stored_hash: str) -> bool:
     calculated = hash_otp(otp, session_id)
     return secrets.compare_digest(calculated, stored_hash)
 
-def generate_jwt_token(payload: dict, expiry_hours: int = 24) -> str:
-    """Generate a signed JWT token."""
+def generate_jwt_token(payload: dict, expiry: timedelta = None) -> str:
+    """Generate a signed JWT token (lifetime defaults to JWT_EXPIRY_HOURS)."""
     to_encode = payload.copy()
     now = datetime.now(timezone.utc)
     to_encode.update({
         "iat": now,
-        "exp": now + timedelta(hours=expiry_hours),
+        "exp": now + (expiry or Config.JWT_EXPIRY),
         "iss": "gbh-auth-server"
     })
     return jwt.encode(to_encode, Config.JWT_SECRET_KEY, algorithm="HS256")
@@ -79,3 +79,24 @@ def reset_rate_limit(key: str):
     """Reset rate limit count after successful action."""
     if key in _rate_limit_cache:
         del _rate_limit_cache[key]
+
+def password_change_fields(password_hash: str) -> dict:
+    """
+    Fields to $set whenever a password is (re)set: clears any login lockout and stamps
+    password_changed_at, which revokes JWTs issued before the change.
+    """
+    now = datetime.now(timezone.utc)
+    return {
+        "password_hash": password_hash,
+        "password_changed_at": now,
+        "failed_login_attempts": 0,
+        "lockout_until": None,
+        "updated_at": now
+    }
+
+def check_otp_cooldown(key: str) -> bool:
+    """
+    Enforce OTP_RESEND_COOLDOWN_SECONDS between OTP e-mails for the same target.
+    Returns True if a new OTP may be sent now.
+    """
+    return check_rate_limit(f"otp_cooldown:{key}", 1, Config.OTP_RESEND_COOLDOWN_SECONDS)

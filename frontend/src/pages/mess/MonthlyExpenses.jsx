@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Receipt, Plus, Download, Edit, Trash2, AlertCircle, CheckCircle2, FileText } from 'lucide-react';
 import api from '../../api/client';
+import { defaultDateInPeriod, todayISO } from '../../utils/dates';
 
 export default function MonthlyExpenses() {
   const [expenses, setExpenses] = useState([]);
@@ -10,7 +11,7 @@ export default function MonthlyExpenses() {
 
   // Add Expense Form Modal
   const [showAddModal, setShowAddModal] = useState(false);
-  const [expenseDate, setExpenseDate] = useState('2026-11-10');
+  const [expenseDate, setExpenseDate] = useState(todayISO());
   const [category, setCategory] = useState('');
   const [description, setDescription] = useState('');
   const [amount, setAmount] = useState('');
@@ -159,6 +160,11 @@ export default function MonthlyExpenses() {
           onClick={() => {
             setError('');
             setSuccess('');
+            // Expenses must fall in the active billing month (the default used to be a fixed 2026-11-10)
+            const period = summary?.active_billing_period || summary?.billing_period;
+            if (period && !expenseDate.startsWith(period)) {
+              setExpenseDate(defaultDateInPeriod(period));
+            }
             setShowAddModal(true);
           }}
           className="flex items-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold shadow-md transition-all self-start sm:self-auto"

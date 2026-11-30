@@ -38,11 +38,18 @@ def test_reduction_same_day_fails(client, student1_token):
     assert res.status_code == 400
     assert "Minimum reduction duration is 4" in res.get_json()["error"]
 
+def shift_period(period, months):
+    """'YYYY-MM' moved by `months` (dates in tests must not be hard-coded to one month)."""
+    year, month = (int(part) for part in period.split("-"))
+    index = year * 12 + (month - 1) + months
+    return f"{index // 12:04d}-{index % 12 + 1:02d}"
+
 def test_reduction_past_month_fails(client, student1_token):
     """Past month reduction is rejected."""
+    previous = shift_period(get_current_billing_period(), -1)
     res = client.post("/api/v1/reductions/apply", json={
-        "from_date": "2026-10-10",
-        "to_date": "2026-10-15",
+        "from_date": f"{previous}-10",
+        "to_date": f"{previous}-15",
         "reason": "Past festival"
     }, headers={"Authorization": f"Bearer {student1_token}"})
     assert res.status_code == 400
@@ -53,7 +60,7 @@ def test_reduction_cross_month_fails(client, student1_token):
     period = get_current_billing_period()
     res = client.post("/api/v1/reductions/apply", json={
         "from_date": f"{period}-28",
-        "to_date": "2026-12-02",
+        "to_date": f"{shift_period(period, 1)}-02",
         "reason": "Cross month holidays"
     }, headers={"Authorization": f"Bearer {student1_token}"})
     assert res.status_code == 400

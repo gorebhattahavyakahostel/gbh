@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from app.config import Config
 from app.extensions import mongo
 from app.common.security import hash_password
 from app.common.timezone import get_current_billing_period
@@ -9,6 +10,9 @@ ALL_ROOM_NUMBERS = [
     202, 203, 204, 205, 206, 207,
     301, 302, 303, 304, 305, 306, 307
 ]
+
+# Room that starts as the active mess room on a brand-new installation
+DEFAULT_ACTIVE_ROOM = 206
 
 DEFAULT_EXPENSE_CATEGORIES = [
     "Vegetables and coconut",
@@ -31,38 +35,43 @@ def init_indexes():
     # Users
     db.users.create_index("email", unique=True)
     db.users.create_index("role")
-    
+
     # Students
     db.students.create_index("student_id", unique=True)
     db.students.create_index("email", unique=True)
     db.students.create_index("hostel_room_number")
-    
+
     # Rooms
     db.rooms.create_index("room_number", unique=True)
     db.rooms.create_index("is_current_active")
-    
+
     # Reductions
     db.reductions.create_index([("student_id", 1), ("from_date", 1), ("to_date", 1)])
     db.reductions.create_index("billing_period")
     db.reductions.create_index("status")
-    
+
     # Expenses
     db.monthly_expenses.create_index([("room_number", 1), ("billing_period", 1)])
     db.monthly_expenses.create_index("expense_date")
     db.monthly_expenses.create_index("category")
-    
+
     # Audit & OTP
     db.audit_logs.create_index([("timestamp", -1)])
     db.otp_verifications.create_index("session_id")
     db.otp_verifications.create_index("expires_at", expireAfterSeconds=0) # TTL index for auto cleanup
 
 def seed_database():
-    """Seed initial rooms, admin, active room rep, students, and settings."""
+    """
+    Idempotently initialise the database. Runs on every server start, so it must only
+    INSERT missing data and never overwrite live state (active room, rotations, accounts).
+    Demo accounts and students are created only on a brand-new installation.
+    """
     db = mongo.db
     init_indexes()
-    
+
     current_period = get_current_billing_period()
     now_utc = datetime.now(timezone.utc)
+    is_fresh_install = db.rooms.count_documents({}) == 0
 
     # 1. System Settings
     if not db.settings.find_one({"key": "system_config"}):
@@ -72,40 +81,47 @@ def seed_database():
             "institution_name": "Premier Engineering Institution",
             "contact_email": "warden@gbh.local",
             "contact_phone": "9876543210",
-            "min_reduction_days": 4,
-            "report_window_days_before_end": 3,
+            "min_reduction_days": Config.MIN_REDUCTION_DAYS,
+            "report_window_days_before_end": Config.REPORT_WINDOW_DAYS_BEFORE_END,
             "expense_categories": DEFAULT_EXPENSE_CATEGORIES,
             "updated_at": now_utc
         })
 
-    # 2. Seed all 19 rooms
-    # Room 206 is initially active for current billing period
-    active_room_no = 206
+    # 2. Ensure all 19 rooms exist. Existing rooms are left untouched: overwriting their
+    #    status here used to undo every mess rotation whenever the server restarted.
     for r_num in ALL_ROOM_NUMBERS:
-        floor = int(str(r_num)[0])
-        is_active = (r_num == active_room_no)
         db.rooms.update_one(
             {"room_number": r_num},
-            {"$set": {
+            {"$setOnInsert": {
                 "room_number": r_num,
-                "floor": floor,
-                "status": "active" if is_active else "inactive",
-                "is_current_active": is_active,
-                "active_billing_period": current_period if is_active else None,
-                "activation_date": now_utc if is_active else None,
+                "floor": int(str(r_num)[0]),
+                "status": "inactive",
+                "is_current_active": False,
+                "active_billing_period": None,
+                "activation_date": None,
+                "created_at": now_utc,
                 "updated_at": now_utc
-            },
-            "$setOnInsert": {
-                "created_at": now_utc
             }},
             upsert=True
         )
 
-    # 3. Seed Admin user
-    admin_email = "admin@gbh.local"
-    if not db.users.find_one({"email": admin_email}):
+    # Exactly one room is active; bootstrap the default room on a fresh install only.
+    if is_fresh_install:
+        db.rooms.update_one(
+            {"room_number": DEFAULT_ACTIVE_ROOM},
+            {"$set": {
+                "status": "active",
+                "is_current_active": True,
+                "active_billing_period": current_period,
+                "activation_date": now_utc,
+                "updated_at": now_utc
+            }}
+        )
+
+    # 3. Bootstrap an Admin account only when no admin exists at all
+    if db.users.count_documents({"role": "admin"}) == 0 and not db.users.find_one({"email": "admin@gbh.local"}):
         db.users.insert_one({
-            "email": admin_email,
+            "email": "admin@gbh.local",
             "password_hash": hash_password("Admin@GBH2026!"),
             "role": "admin",
             "name": "Hostel Warden (Admin)",
@@ -114,7 +130,23 @@ def seed_database():
             "updated_at": now_utc
         })
 
-    # 4. Seed Active Mess Representative for Room 206
+    # 4. Demo data for a brand-new installation. Re-creating it on every start resurrected
+    #    deleted demo accounts (with their published passwords).
+    if is_fresh_install:
+        _seed_demo_accounts(db, now_utc)
+
+    # 5. Seed active billing period
+    if not db.billing_periods.find_one({"period": current_period}):
+        db.billing_periods.insert_one({
+            "period": current_period,
+            "active_room": DEFAULT_ACTIVE_ROOM,
+            "status": "active",
+            "started_at": now_utc,
+            "created_at": now_utc
+        })
+
+def _seed_demo_accounts(db, now_utc):
+    # Active Mess Representative for Room 206
     rep_email = "rep206@gbh.local"
     if not db.users.find_one({"email": rep_email}):
         db.users.insert_one({
@@ -138,7 +170,7 @@ def seed_database():
         }}
     )
 
-    # 5. Seed Inactive Mess Representative for Room 205 (for testing inactive blocking)
+    # Inactive Mess Representative for Room 205 (for testing inactive blocking)
     rep_205_email = "rep205@gbh.local"
     if not db.users.find_one({"email": rep_205_email}):
         db.users.insert_one({
@@ -152,7 +184,7 @@ def seed_database():
             "updated_at": now_utc
         })
 
-    # 6. Seed Students (including students residing in Room 206 for 2-student OTP verification!)
+    # Students (including students residing in Room 206 for 2-student OTP verification!)
     seed_students = [
         {
             "student_id": "GBH-2026-001",
@@ -221,13 +253,3 @@ def seed_database():
                     "created_at": now_utc,
                     "updated_at": now_utc
                 })
-
-    # 7. Seed active billing period
-    if not db.billing_periods.find_one({"period": current_period}):
-        db.billing_periods.insert_one({
-            "period": current_period,
-            "active_room": active_room_no,
-            "status": "active",
-            "started_at": now_utc,
-            "created_at": now_utc
-        })

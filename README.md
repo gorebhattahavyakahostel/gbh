@@ -48,7 +48,10 @@ pip install -r requirements.txt
 cp .env.example .env
 python run.py
 ```
-The backend server runs on `http://127.0.0.1:5000`. On first launch, it automatically seeds all 19 rooms, default accounts, and settings.
+The backend server runs on `http://127.0.0.1:5000`. On first launch (empty database), it seeds all 19 rooms, the demo accounts below, and settings. Later restarts never overwrite live data such as the active room.
+
+- **No SMTP configured?** Leave `SMTP_HOST` empty and every e-mail (OTPs, activation links) is printed to the backend console instead.
+- **No MongoDB running?** With `MONGO_ALLOW_MOCK_FALLBACK=True` the server falls back to an in-memory database (nothing is saved). Set it to `False` in production.
 
 ### 3. Frontend Setup
 ```bash
@@ -69,7 +72,9 @@ Both the frontend and backend are configured to bind to `0.0.0.0` to allow any d
 - **Frontend URL for any device on your network**:
   `http://192.168.1.14:5173`
 - **Backend API URL**:
-  `http://192.168.1.14:5001/api/v1`
+  `http://192.168.1.14:5000/api/v1`
+
+The Vite dev server proxies `/api` to `http://127.0.0.1:5000`. If you run the backend on another port, start Vite with `VITE_API_PROXY_TARGET=http://127.0.0.1:<port>`. Set `FRONTEND_URL` in `backend/.env` to the LAN address so activation links e-mailed to students open on their phones.
 
 *(Note: Replace `192.168.1.14` with your current IPv4 address if your router assigns a new one).*
 
@@ -94,7 +99,7 @@ Run the complete backend test suite:
 cd backend
 python -m pytest -v
 ```
-All 27 automated tests cover authentication, active room restrictions, inactive room blocks, reduction calendar rules, expense decimal sums, file signature checks, rotation handovers, and data privacy.
+All 59 automated tests cover authentication, active room restrictions, inactive room blocks, reduction calendar rules, expense decimal sums, file signature checks, rotation handovers, and data privacy. `tests/test_regressions.py` guards the bugs fixed during the November 2026 review. Tests always run on an isolated in-memory database, never on the MongoDB configured in `.env`, and never send real e-mail.
 
 ---
 

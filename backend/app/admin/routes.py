@@ -1,3 +1,4 @@
+import re
 from flask import Blueprint, request, g
 from decimal import Decimal
 from datetime import datetime, timezone
@@ -7,7 +8,9 @@ from app.common.response import success_response, error_response
 from app.common.auth_middleware import jwt_required, roles_required, get_current_active_room_info
 from app.common.timezone import get_current_billing_period
 from app.common.decimal_util import to_decimal, format_inr
+from app.common.settings import get_min_reduction_days, get_report_window_days
 from app.audit.service import log_audit_event
+from app.rotations.service import latest_cycle_rotation
 
 admin_bp = Blueprint("admin", __name__)
 
@@ -38,11 +41,9 @@ def get_admin_dashboard():
 
     pending_handovers = mongo.db.handover_records.count_documents({"status": "submitted"})
 
-    latest_rotation = mongo.db.mess_rotations.find_one(
-        {"previous_billing_period": current_period},
-        sort=[("proposed_at", -1)]
-    )
-    upcoming_room = latest_rotation.get("upcoming_room") if latest_rotation else None
+    latest_rotation = latest_cycle_rotation(active_room)
+    is_open = latest_rotation is not None and latest_rotation.get("status") in ("proposed", "handover_submitted")
+    upcoming_room = latest_rotation.get("upcoming_room") if is_open else None
 
     recent_audits = list(mongo.db.audit_logs.find().sort("timestamp", -1).limit(8))
 
@@ -73,13 +74,16 @@ def get_audit_logs():
     """Retrieve filtered audit trail."""
     action = request.args.get("action")
     actor = request.args.get("actor")
-    limit = int(request.args.get("limit", 50))
+    try:
+        limit = min(max(int(request.args.get("limit", 50)), 1), 500)
+    except (TypeError, ValueError):
+        return error_response("limit must be a number.", 400)
 
     query = {}
     if action:
         query["action"] = action
     if actor:
-        query["actor"] = {"$regex": actor, "$options": "i"}
+        query["actor"] = {"$regex": re.escape(actor), "$options": "i"}
 
     logs = list(mongo.db.audit_logs.find(query).sort("timestamp", -1).limit(limit))
     return success_response(logs)
@@ -98,8 +102,8 @@ def get_settings():
         "institution_name": cfg.get("institution_name", ""),
         "contact_email": cfg.get("contact_email", ""),
         "contact_phone": cfg.get("contact_phone", ""),
-        "min_reduction_days": cfg.get("min_reduction_days", 4),
-        "report_window_days_before_end": cfg.get("report_window_days_before_end", 3),
+        "min_reduction_days": get_min_reduction_days(),
+        "report_window_days_before_end": get_report_window_days(),
         "expense_categories": cfg.get("expense_categories", [])
     }
     return success_response(safe_cfg)
@@ -112,19 +116,27 @@ def update_settings():
     data = request.get_json() or {}
     updates = {}
     if "hostel_name" in data and data["hostel_name"]:
-        updates["hostel_name"] = data["hostel_name"].strip()
-    if "institution_name" in data:
-        updates["institution_name"] = data["institution_name"].strip()
-    if "contact_email" in data:
-        updates["contact_email"] = data["contact_email"].strip()
-    if "contact_phone" in data:
-        updates["contact_phone"] = data["contact_phone"].strip()
-    if "min_reduction_days" in data:
-        updates["min_reduction_days"] = int(data["min_reduction_days"])
-    if "report_window_days_before_end" in data:
-        updates["report_window_days_before_end"] = int(data["report_window_days_before_end"])
-    if "expense_categories" in data and isinstance(data["expense_categories"], list):
-        updates["expense_categories"] = [c.strip() for c in data["expense_categories"] if c.strip()]
+        updates["hostel_name"] = str(data["hostel_name"]).strip()
+    for text_field in ("institution_name", "contact_email", "contact_phone"):
+        if text_field in data:
+            updates[text_field] = str(data[text_field] or "").strip()
+    for int_field, label in (("min_reduction_days", "Minimum reduction days"),
+                             ("report_window_days_before_end", "Report window days")):
+        if int_field in data:
+            try:
+                value = int(data[int_field])
+            except (TypeError, ValueError):
+                value = 0
+            if value < 1:
+                return error_response(f"{label} must be a whole number of at least 1.", 400)
+            updates[int_field] = value
+    if "expense_categories" in data:
+        if not isinstance(data["expense_categories"], list):
+            return error_response("Expense categories must be a list.", 400)
+        categories = [str(c).strip() for c in data["expense_categories"] if str(c).strip()]
+        if not categories:
+            return error_response("At least one expense category is required.", 400)
+        updates["expense_categories"] = categories
 
     updates["updated_at"] = datetime.now(timezone.utc)
     mongo.db.settings.update_one({"key": "system_config"}, {"$set": updates}, upsert=True)
