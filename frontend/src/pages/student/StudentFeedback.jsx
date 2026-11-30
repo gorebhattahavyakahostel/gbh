@@ -92,9 +92,9 @@ export default function StudentFeedback() {
       <div className="bg-gradient-to-r from-amber-500/15 via-orange-500/15 to-indigo-500/15 border border-amber-300 dark:border-amber-700/60 rounded-3xl p-5 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-3 shadow-xs">
         <Sparkles className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
         <div className="space-y-1">
-          <p className="font-bold text-sm text-slate-900 dark:text-white">Notice: Active Development & Testing Phase</p>
-          <p className="leading-relaxed">
-            This website is under active development. Monthly mess expenses, bill calculations, and reductions may occasionally experience temporary discrepancies. If you notice any problem, date mismatch, or incorrect amount, please report it below. We review each ticket and implement fixes promptly.
+          <p className="font-bold text-sm text-slate-900 dark:text-white">Notice</p>
+          <p className="font-bold leading-relaxed">
+            Hostel and mess bills displayed on this portal are currently under testing and may be inaccurate. Please verify your actual due amount with the official hostel mess bill before paying.
           </p>
         </div>
       </div>

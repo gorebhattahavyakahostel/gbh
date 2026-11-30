@@ -147,13 +147,13 @@ export default function DashboardLayout({ children }) {
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col transition-colors">
       {/* Persistent Top Application Notice Banner */}
-      <div className="w-full bg-gradient-to-r from-amber-500 via-orange-500 to-indigo-600 text-white px-3 sm:px-6 py-2 text-xs flex flex-wrap items-center justify-between gap-2 shadow-xs z-30">
+      <div className="w-full bg-gradient-to-r from-amber-500 via-orange-500 to-indigo-600 text-white px-3 sm:px-6 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2 shadow-xs z-30">
         <div className="flex items-center gap-2 flex-1 min-w-[260px]">
           <span className="p-1 bg-white/20 rounded-md shrink-0">
             <Sparkles className="w-3.5 h-3.5 text-amber-200" />
           </span>
-          <p className="text-[11px] sm:text-xs leading-snug font-medium">
-            <strong className="font-bold underline decoration-amber-200">System Notice:</strong> This website is currently under development and expenses and calculations may occasionally experience issues. If you have any problem or suggestions, please submit them via the feedback box so we can fix them!
+          <p className="text-[11px] sm:text-xs leading-snug font-bold">
+            Hostel and mess bills displayed on this portal are currently under testing and may be inaccurate. Please verify your actual due amount with the official hostel mess bill before paying.
           </p>
         </div>
         <button

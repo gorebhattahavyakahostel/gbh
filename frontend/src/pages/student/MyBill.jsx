@@ -90,6 +90,14 @@ export default function MyBill() {
         </div>
       ) : student ? (
         <>
+          {/* Important Testing Verification Notice */}
+          <div className="p-4 bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700/60 rounded-2xl text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2.5 shadow-xs">
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <p className="font-bold leading-relaxed">
+              Hostel and mess bills displayed on this portal are currently under testing and may be inaccurate. Please verify your actual due amount with the official hostel mess bill before paying.
+            </p>
+          </div>
+
           {/* Hero Total Card */}
           <div className="relative overflow-hidden bg-gradient-to-br from-blue-600 via-indigo-600 to-slate-900 text-white rounded-3xl p-6 sm:p-8 shadow-xl">
             <div className="absolute right-0 top-0 translate-x-12 -translate-y-8 w-64 h-64 bg-white/10 rounded-full blur-2xl pointer-events-none"></div>

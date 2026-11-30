@@ -153,8 +153,8 @@ export default function FeedbackModal({ isOpen, onClose }) {
               {/* Notice Reminder */}
               <div className="p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 rounded-2xl text-[11px] text-amber-800 dark:text-amber-300 flex items-start gap-2">
                 <Sparkles className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                <div>
-                  <span className="font-bold">Under Active Development:</span> If you encounter calculation errors, date mismatches, expense discrepancies, or have ideas to improve the hostel app, report them below. The admin team reviews and resolves tickets promptly.
+                <div className="font-bold leading-relaxed">
+                  Hostel and mess bills displayed on this portal are currently under testing and may be inaccurate. Please verify your actual due amount with the official hostel mess bill before paying.
                 </div>
               </div>
 
