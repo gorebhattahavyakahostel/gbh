@@ -2,8 +2,20 @@ import React, { useEffect, useState } from 'react';
 import { Shield, KeyRound, CheckCircle2, AlertCircle } from 'lucide-react';
 import api from '../../api/client';
 
+// Real account state (the table used to show "Active" for every account)
+function accountStatus(acc, activeRoom) {
+  if (!acc.is_active) {
+    return { label: 'Deactivated', className: 'bg-rose-50 text-rose-700 border-rose-200' };
+  }
+  if (activeRoom !== null && Number(acc.assigned_room) === Number(activeRoom)) {
+    return { label: 'Active Room', className: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
+  }
+  return { label: 'Room Inactive', className: 'bg-slate-100 text-slate-600 border-slate-200' };
+}
+
 export default function AdminMessAccounts() {
   const [accounts, setAccounts] = useState([]);
+  const [activeRoom, setActiveRoom] = useState(null);
   const [loading, setLoading] = useState(true);
   const [resetRoom, setResetRoom] = useState(null);
   const [newPassword, setNewPassword] = useState('');
@@ -13,9 +25,15 @@ export default function AdminMessAccounts() {
 
   const fetchAccounts = async () => {
     try {
-      const res = await api.get('/rooms/mess-accounts');
+      const [res, statusRes] = await Promise.all([
+        api.get('/rooms/mess-accounts'),
+        api.get('/rotations/current-status')
+      ]);
       if (res.data.success) {
         setAccounts(res.data.data);
+      }
+      if (statusRes.data.success) {
+        setActiveRoom(statusRes.data.data.current_active_room ?? null);
       }
     } catch (e) {
       // ignore
@@ -78,8 +96,8 @@ export default function AdminMessAccounts() {
                   </td>
                   <td className="py-3 px-4 text-slate-500">{acc.email}</td>
                   <td className="py-3 px-4">
-                    <span className="inline-block px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                      Active
+                    <span className={`inline-block px-2 py-0.5 rounded-full text-[11px] font-semibold border ${accountStatus(acc, activeRoom).className}`}>
+                      {accountStatus(acc, activeRoom).label}
                     </span>
                   </td>
                   <td className="py-3 px-4 text-right">

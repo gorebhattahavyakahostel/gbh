@@ -51,7 +51,7 @@ def export_students_pdf():
 @require_active_mess_room(allow_admin_override=True)
 def export_reductions_pdf():
     """Generate and download PDF of reductions for current or specified billing month."""
-    period = request.args.get("period", get_current_billing_period())
+    period = request.args.get("period") or get_current_billing_period()
     reductions = list(mongo.db.reductions.find({"billing_period": period}).sort("submitted_at", -1))
     buf = generate_reductions_pdf(reductions, period, get_hostel_name())
 
@@ -79,14 +79,18 @@ def export_expenses_pdf():
     Generate and download PDF of monthly expenses.
     Students are strictly blocked from financial expense reports.
     """
-    period = request.args.get("period", get_current_billing_period())
+    period = request.args.get("period") or get_current_billing_period()
     user = g.current_user
-    active_room = get_current_active_room_info()
 
-    room_number = user.get("assigned_room") or (active_room.get("room_number") if active_room else None)
     query = {"billing_period": period}
     if user["role"] == "mess_representative":
-        query["room_number"] = int(room_number)
+        room_number = int(user.get("assigned_room"))
+        query["room_number"] = room_number
+        room_label = str(room_number)
+    else:
+        # The Admin export covers every room; it was labelled with the active room only.
+        room_number = None
+        room_label = "All Rooms"
 
     expenses = list(mongo.db.monthly_expenses.find(query).sort("expense_date", -1))
 
@@ -108,7 +112,7 @@ def export_expenses_pdf():
         "category_totals": cat_totals
     }
 
-    buf = generate_expenses_pdf(expenses, summary, room_number, period, get_hostel_name())
+    buf = generate_expenses_pdf(expenses, summary, room_label, period, get_hostel_name())
 
     log_audit_event(
         actor=user["email"],
@@ -122,7 +126,7 @@ def export_expenses_pdf():
     return send_file(
         buf,
         as_attachment=True,
-        download_name=f"GBH_Expenses_{period}_Room{room_number}.pdf",
+        download_name=f"GBH_Expenses_{period}_Room{room_number}.pdf" if room_number else f"GBH_Expenses_{period}_AllRooms.pdf",
         mimetype="application/pdf"
     )
 

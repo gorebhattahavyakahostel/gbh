@@ -4,7 +4,22 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib import colors
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable
+from xml.sax.saxutils import escape as _xml_escape
 from app.common.decimal_util import format_inr, to_decimal
+
+def _t(value, limit=None) -> str:
+    """
+    Escape user-supplied text for ReportLab Paragraph markup. Paragraphs parse an XML-like
+    mini-language, so text such as "x<y" in a description crashed PDF generation (HTTP 500).
+    """
+    text = "" if value is None else str(value)
+    if limit is not None:
+        text = text[:limit]
+    return _xml_escape(text)
+
+def _room_label(room) -> str:
+    """'Room 206' for a room number; other labels (e.g. 'All Rooms' for Admin exports) unchanged."""
+    return f"Room {room}" if str(room).isdigit() else str(room)
 
 DEFAULT_HOSTEL_NAME = "Gorebhatta Havyaka Hostel (GBH)"
 ROYAL_BLUE = colors.HexColor('#1e40af')
@@ -177,8 +192,8 @@ def generate_student_monthly_bill_pdf(student_data: dict, period: str, summary: 
 
     # 1. Top Royal Blue Header Banner
     banner = create_top_banner(
-        hostel_name.upper(),
-        f"OFFICIAL RESIDENT MONTHLY STATEMENT &bull; BILLING MONTH: {period}",
+        _t(hostel_name.upper()),
+        f"OFFICIAL RESIDENT MONTHLY STATEMENT &bull; BILLING MONTH: {_t(period)}",
         styles
     )
     story.append(banner)
@@ -197,10 +212,10 @@ def generate_student_monthly_bill_pdf(student_data: dict, period: str, summary: 
         [
             # Left Sub-card: Resident Particulars
             Table([
-                [Paragraph("<b>Resident Student:</b>", styles['CardLabel']), Paragraph(f"<b>{student_name}</b>", styles['CardValueBold'])],
+                [Paragraph("<b>Resident Student:</b>", styles['CardLabel']), Paragraph(f"<b>{_t(student_name)}</b>", styles['CardValueBold'])],
                 [Paragraph("<b>Student ID:</b>", styles['CardLabel']), Paragraph(str(student_id), styles['CardValue'])],
                 [Paragraph("<b>Hostel Room:</b>", styles['CardLabel']), Paragraph(f"Room {room_no}", styles['CardValueBold'])],
-                [Paragraph("<b>Billing Period:</b>", styles['CardLabel']), Paragraph(f"{period}", styles['CardValue'])],
+                [Paragraph("<b>Billing Period:</b>", styles['CardLabel']), Paragraph(_t(period), styles['CardValue'])],
                 [Paragraph("<b>Payment Due Date:</b>", styles['CardLabel']), Paragraph(f"<font color='#b91c1c'><b>{due_date}</b></font>", styles['CardValueBold'])],
             ], colWidths=[95, 175]),
             
@@ -345,7 +360,7 @@ def generate_student_monthly_bill_pdf(student_data: dict, period: str, summary: 
     # 7. Light Footer
     story.append(HRFlowable(width="100%", thickness=0.5, color=BORDER_COLOR, spaceAfter=4))
     story.append(Paragraph(
-        f"{hostel_name} &bull; Student Mess & Hostel Management System &bull; System-generated verifiable invoice",
+        f"{_t(hostel_name)} &bull; Student Mess & Hostel Management System &bull; System-generated verifiable invoice",
         styles['FooterText']
     ))
 
@@ -361,8 +376,8 @@ def generate_bill_sheet_pdf(bill_data: dict, hostel_name: str = DEFAULT_HOSTEL_N
 
     # 1. Top Banner
     story.append(create_top_banner(
-        hostel_name.upper(),
-        f"OFFICIAL INSTITUTIONAL MONTHLY MESS & RENT BILL SHEET &bull; PERIOD: {period}",
+        _t(hostel_name.upper()),
+        f"OFFICIAL INSTITUTIONAL MONTHLY MESS & RENT BILL SHEET &bull; PERIOD: {_t(period)}",
         styles
     ))
     story.append(Spacer(1, 10))
@@ -418,7 +433,7 @@ def generate_bill_sheet_pdf(bill_data: dict, hostel_name: str = DEFAULT_HOSTEL_N
     for s in students:
         table_data.append([
             Paragraph(str(s.get("sn", "")), styles['TableCellCenter']),
-            Paragraph(s.get("name", "")[:20], styles['TableCellBold']),
+            Paragraph(_t(s.get("name", ""), 20), styles['TableCellBold']),
             Paragraph(str(s.get("hostel_room_number", "")), styles['TableCellCenter']),
             Paragraph(str(s.get("days_in_month", "")), styles['TableCellCenter']),
             Paragraph(str(s.get("reduction_days", "")), styles['TableCellCenter']),
@@ -471,7 +486,7 @@ def generate_bill_sheet_pdf(bill_data: dict, hostel_name: str = DEFAULT_HOSTEL_N
     story.append(Spacer(1, 8))
     story.append(HRFlowable(width="100%", thickness=0.5, color=BORDER_COLOR, spaceAfter=4))
     story.append(Paragraph(
-        f"{hostel_name} &bull; Institutional Master Bill Sheet &bull; Verified Records",
+        f"{_t(hostel_name)} &bull; Institutional Master Bill Sheet &bull; Verified Records",
         styles['FooterText']
     ))
 
@@ -483,8 +498,8 @@ def generate_expenses_pdf(expenses, summary, room_number, billing_period, hostel
     story = []
 
     story.append(create_top_banner(
-        hostel_name.upper(),
-        f"MONTHLY MESS EXPENSES & PROCUREMENT REPORT &bull; PERIOD: {billing_period}",
+        _t(hostel_name.upper()),
+        f"MONTHLY MESS EXPENSES & PROCUREMENT REPORT &bull; PERIOD: {_t(billing_period)}",
         styles
     ))
     story.append(Spacer(1, 10))
@@ -498,7 +513,7 @@ def generate_expenses_pdf(expenses, summary, room_number, billing_period, hostel
             Paragraph("Grand Total Amount (INR)", styles['TableHeaderCenter'])
         ],
         [
-            Paragraph(f"<b>Room {room_number}</b>", styles['TableCellCenter']),
+            Paragraph(f"<b>{_t(_room_label(room_number))}</b>", styles['TableCellCenter']),
             Paragraph(str(summary.get("total_entries", 0)), styles['TableCellCenter']),
             Paragraph(str(summary.get("uploaded_bills_count", 0)), styles['TableCellCenter']),
             Paragraph(f"<font color='#15803d'><b>₹ {summary.get('formatted_total_amount', '0.00')}</b></font>", styles['TableCellCenter'])
@@ -528,9 +543,9 @@ def generate_expenses_pdf(expenses, summary, room_number, billing_period, hostel
 
     for e in expenses:
         table_data.append([
-            Paragraph(e.get("expense_date", ""), styles['TableCell']),
-            Paragraph(e.get("category", ""), styles['TableCellBold']),
-            Paragraph((e.get("description") or "—")[:40], styles['TableCell']),
+            Paragraph(_t(e.get("expense_date", "")), styles['TableCell']),
+            Paragraph(_t(e.get("category", "")), styles['TableCellBold']),
+            Paragraph(_t(e.get("description") or "—", 40), styles['TableCell']),
             Paragraph(f"₹ {format_inr(e.get('amount'))}", styles['TableCellCenter']),
             Paragraph("Verified" if e.get("attachment") else "Voucher", styles['TableCellCenter'])
         ])
@@ -552,7 +567,7 @@ def generate_expenses_pdf(expenses, summary, room_number, billing_period, hostel
     cat_data = [[Paragraph("Expense Category Breakdown", styles['TableHeader']), Paragraph("Subtotal Amount (INR)", styles['TableHeaderCenter'])]]
     for cat, amt in summary.get("category_totals", {}).items():
         cat_data.append([
-            Paragraph(cat, styles['TableCell']),
+            Paragraph(_t(cat), styles['TableCell']),
             Paragraph(f"₹ {format_inr(amt)}", styles['TableCellCenter'])
         ])
     ct = Table(cat_data, colWidths=[363, 160])
@@ -569,7 +584,7 @@ def generate_expenses_pdf(expenses, summary, room_number, billing_period, hostel
 
     # Footer
     story.append(Paragraph(
-        f"{hostel_name} &bull; Itemized Procurement Audit Trail",
+        f"{_t(hostel_name)} &bull; Itemized Procurement Audit Trail",
         styles['FooterText']
     ))
 
@@ -581,7 +596,7 @@ def generate_expense_receipt_pdf(expense: dict, hostel_name: str = DEFAULT_HOSTE
     story = []
 
     story.append(create_top_banner(
-        hostel_name.upper(),
+        _t(hostel_name.upper()),
         "OFFICIAL EXPENSE PAYMENT VOUCHER & RECEIPT",
         styles
     ))
@@ -594,11 +609,11 @@ def generate_expense_receipt_pdf(expense: dict, hostel_name: str = DEFAULT_HOSTE
     # Meta Table
     meta_data = [
         [Paragraph("<b>Voucher No:</b>", styles['CardLabel']), Paragraph(voucher_no, styles['CardValueBold']),
-         Paragraph("<b>Expense Date:</b>", styles['CardLabel']), Paragraph(str(expense.get("expense_date", "")), styles['CardValue'])],
-        [Paragraph("<b>Mess Room:</b>", styles['CardLabel']), Paragraph(f"Room {expense.get('room_number', '')}", styles['CardValueBold']),
-         Paragraph("<b>Billing Month:</b>", styles['CardLabel']), Paragraph(str(expense.get("billing_period", "")), styles['CardValue'])],
-        [Paragraph("<b>Category:</b>", styles['CardLabel']), Paragraph(str(expense.get("category", "")), styles['CardValueBold']),
-         Paragraph("<b>Recorded By:</b>", styles['CardLabel']), Paragraph(str(expense.get("created_by", "Mess Representative")), styles['CardValue'])],
+         Paragraph("<b>Expense Date:</b>", styles['CardLabel']), Paragraph(_t(expense.get("expense_date", "")), styles['CardValue'])],
+        [Paragraph("<b>Mess Room:</b>", styles['CardLabel']), Paragraph(f"Room {_t(expense.get('room_number', ''))}", styles['CardValueBold']),
+         Paragraph("<b>Billing Month:</b>", styles['CardLabel']), Paragraph(_t(expense.get("billing_period", "")), styles['CardValue'])],
+        [Paragraph("<b>Category:</b>", styles['CardLabel']), Paragraph(_t(expense.get("category", "")), styles['CardValueBold']),
+         Paragraph("<b>Recorded By:</b>", styles['CardLabel']), Paragraph(_t(expense.get("created_by", "Mess Representative")), styles['CardValue'])],
     ]
     t_meta = Table(meta_data, colWidths=[95, 166, 95, 167])
     t_meta.setStyle(TableStyle([
@@ -615,7 +630,7 @@ def generate_expense_receipt_pdf(expense: dict, hostel_name: str = DEFAULT_HOSTE
     detail_data = [
         [Paragraph("Expense Description / Particulars", styles['TableHeader']), Paragraph("Total Amount (INR)", styles['TableHeaderCenter'])],
         [
-            Paragraph(f"<b>{expense.get('category', '')}</b><br/>{expense.get('description', 'Official hostel grocery/procurement expense')}", styles['TableCell']),
+            Paragraph(f"<b>{_t(expense.get('category', ''))}</b><br/>{_t(expense.get('description', 'Official hostel grocery/procurement expense'))}", styles['TableCell']),
             Paragraph(f"<font size=13 color='#15803d'><b>₹ {amt_formatted}</b></font>", styles['TableCellCenter'])
         ]
     ]
@@ -648,8 +663,8 @@ def generate_reductions_pdf(reductions, billing_period, hostel_name=DEFAULT_HOST
     story = []
 
     story.append(create_top_banner(
-        hostel_name.upper(),
-        f"MESS ATTENDANCE REDUCTION REPORT &bull; PERIOD: {billing_period}",
+        _t(hostel_name.upper()),
+        f"MESS ATTENDANCE REDUCTION REPORT &bull; PERIOD: {_t(billing_period)}",
         styles
     ))
     story.append(Spacer(1, 10))
@@ -670,14 +685,14 @@ def generate_reductions_pdf(reductions, billing_period, hostel_name=DEFAULT_HOST
         status_style = ParagraphStyle(name='Status', parent=styles['TableCellBold'], textColor=colors.HexColor(status_color), alignment=1)
         
         table_data.append([
-            Paragraph(r.get("student_id", ""), styles['TableCell']),
-            Paragraph(r.get("student_name", ""), styles['TableCellBold']),
-            Paragraph(r.get("from_date", ""), styles['TableCellCenter']),
-            Paragraph(r.get("to_date", ""), styles['TableCellCenter']),
+            Paragraph(_t(r.get("student_id", "")), styles['TableCell']),
+            Paragraph(_t(r.get("student_name", "")), styles['TableCellBold']),
+            Paragraph(_t(r.get("from_date", "")), styles['TableCellCenter']),
+            Paragraph(_t(r.get("to_date", "")), styles['TableCellCenter']),
             Paragraph(str(r.get("total_days", 0)), styles['TableCellCenter']),
-            Paragraph(r.get("status", "").upper(), status_style),
-            Paragraph((r.get("reason") or "")[:25], styles['TableCell']),
-            Paragraph((r.get("remarks") or "")[:20], styles['TableCell'])
+            Paragraph(_t(r.get("status", "")).upper(), status_style),
+            Paragraph(_t(r.get("reason") or "", 25), styles['TableCell']),
+            Paragraph(_t(r.get("remarks") or "", 20), styles['TableCell'])
         ])
 
     t = Table(table_data, colWidths=[68, 95, 65, 65, 35, 60, 75, 60])
@@ -699,7 +714,7 @@ def generate_student_list_pdf(students, hostel_name=DEFAULT_HOSTEL_NAME):
     story = []
 
     story.append(create_top_banner(
-        hostel_name.upper(),
+        _t(hostel_name.upper()),
         "OFFICIAL STUDENT ROSTER & ROOM ALLOCATIONS",
         styles
     ))
@@ -717,13 +732,13 @@ def generate_student_list_pdf(students, hostel_name=DEFAULT_HOSTEL_NAME):
 
     for s in students:
         table_data.append([
-            Paragraph(s.get("student_id", ""), styles['TableCell']),
-            Paragraph(s.get("name", ""), styles['TableCellBold']),
-            Paragraph(s.get("email", ""), styles['TableCell']),
-            Paragraph(s.get("mobile", ""), styles['TableCellCenter']),
+            Paragraph(_t(s.get("student_id", "")), styles['TableCell']),
+            Paragraph(_t(s.get("name", "")), styles['TableCellBold']),
+            Paragraph(_t(s.get("email", "")), styles['TableCell']),
+            Paragraph(_t(s.get("mobile", "")), styles['TableCellCenter']),
             Paragraph(str(s.get("hostel_room_number", "")), styles['TableCellCenter']),
             Paragraph(format_inr(s.get("monthly_rent")), styles['TableCellCenter']),
-            Paragraph(s.get("account_status", "").upper(), styles['TableCellCenter'])
+            Paragraph(_t(s.get("account_status", "")).upper(), styles['TableCellCenter'])
         ])
 
     t = Table(table_data, colWidths=[80, 100, 120, 73, 40, 60, 50])

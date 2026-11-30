@@ -1,25 +1,30 @@
 import pytest
-import mongomock
 from app import create_app
 from app.extensions import mongo
 from app.seed import seed_database
 from app.config import Config
+from app.common.security import _rate_limit_cache
+
+
+class MockDBConfig(Config):
+    TESTING = True
+    DEBUG = False
+    # Always use an isolated in-memory database. Previously create_app() reconnected to
+    # MONGO_URI after the fixture installed mongomock, so a developer whose .env pointed at
+    # Atlas would have run these destructive tests against the real database.
+    USE_MOCK_DB = True
+    MONGO_DB_NAME = "gbh_test_db"
+
 
 @pytest.fixture(scope="session")
 def app():
-    # Force mongomock for clean isolated testing
-    mongo._client = mongomock.MongoClient()
-    mongo._db = mongo._client["gbh_test_db"]
-    mongo.is_mock = True
-    
-    flask_app = create_app()
-    flask_app.config.update({
-        "TESTING": True,
-        "DEBUG": False,
-        "SECRET_KEY": "test_secret_key",
-        "JWT_SECRET_KEY": "test_jwt_secret"
-    })
-    
+    # Never send real e-mail from tests, even when the developer's .env configures Brevo/SMTP
+    # (send_email reads the class-level Config, so patch it there).
+    Config.SMTP_HOST = ""
+    Config.BREVO_API_KEY = ""
+    flask_app = create_app(MockDBConfig)
+    assert mongo.is_mock, "Tests must run against the in-memory database"
+
     with flask_app.app_context():
         seed_database()
         mongo.db.settings.update_one(
@@ -27,7 +32,47 @@ def app():
             {"$set": {"reductions_locked": False}},
             upsert=True
         )
+        _create_test_residents()
         yield flask_app
+
+
+def _create_test_residents():
+    """
+    Students used by student1_token / student2_token. They previously existed only in a
+    developer's real database (the old fixture connected to MONGO_URI), so every isolated
+    test run failed with 14 setup errors.
+    """
+    from datetime import datetime, timezone
+    from app.common.security import hash_password
+    from app.common.decimal_util import to_decimal128
+
+    now_utc = datetime.now(timezone.utc)
+    residents = [
+        ("GBH-TEST-102A", "Shrikrishna Hegde", "shrikrishna.hegde.102@gbh.local", "9876501021"),
+        ("GBH-TEST-102B", "Tejas Bhat", "tejas.bhat.102@gbh.local", "9876501022"),
+    ]
+    for student_id, name, email, mobile in residents:
+        if mongo.db.students.find_one({"email": email}):
+            continue
+        mongo.db.students.insert_one({
+            "student_id": student_id, "name": name, "email": email, "mobile": mobile,
+            "hostel_room_number": 102, "joining_date": "2026-01-10",
+            "monthly_rent": to_decimal128("1200.00"), "account_status": "active",
+            "created_at": now_utc, "updated_at": now_utc,
+        })
+        mongo.db.users.insert_one({
+            "email": email, "password_hash": hash_password("Student@GBH2026!"),
+            "role": "student", "student_id": student_id, "name": name, "is_active": True,
+            "created_at": now_utc, "updated_at": now_utc,
+        })
+
+
+@pytest.fixture(autouse=True)
+def clear_rate_limits():
+    """Login / OTP throttles are process-wide; keep tests independent of each other."""
+    _rate_limit_cache.clear()
+    yield
+    _rate_limit_cache.clear()
 
 @pytest.fixture
 def client(app):

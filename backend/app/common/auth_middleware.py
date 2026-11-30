@@ -2,7 +2,7 @@ from functools import wraps
 from flask import request, g
 from app.common.response import error_response
 from app.common.security import decode_jwt_token
-from app.common.timezone import get_current_billing_period
+from app.common.timezone import get_current_billing_period, as_utc
 from app.extensions import mongo
 from app.audit.service import log_audit_event
 
@@ -32,6 +32,13 @@ def jwt_required(f):
             user = mongo.db.users.find_one({"email": payload.get("email"), "is_active": True})
             if not user:
                 return error_response("User account is inactive or no longer exists.", 401)
+
+            # Tokens issued before the latest password change (e.g. a dual-OTP mess recovery
+            # or an admin reset) are revoked, so whoever knew the old password loses access.
+            changed_at = as_utc(user.get("password_changed_at"))
+            issued_at = payload.get("iat")
+            if changed_at and issued_at is not None and int(issued_at) < int(changed_at.timestamp()):
+                return error_response("Session expired after a password change. Please log in again.", 401)
 
             # If mess representative, verify room is currently active
             if user.get("role") == "mess_representative":
@@ -87,16 +94,18 @@ def require_active_mess_room(allow_admin_override=True):
             # Admin check
             if user.get("role") == "admin":
                 if allow_admin_override:
-                    # Log admin override in audit log
-                    log_audit_event(
-                        actor=user["email"],
-                        actor_role="admin",
-                        action="ADMIN_MESS_OPERATION_OVERRIDE",
-                        target_type="system",
-                        target_id="active_room_check",
-                        remarks=f"Admin accessed mess operation at {request.path}",
-                        ip_address=request.remote_addr or ""
-                    )
+                    # Audit state-changing overrides only; logging every read flooded the
+                    # audit trail (each admin page load wrote an entry).
+                    if request.method not in ("GET", "HEAD", "OPTIONS"):
+                        log_audit_event(
+                            actor=user["email"],
+                            actor_role="admin",
+                            action="ADMIN_MESS_OPERATION_OVERRIDE",
+                            target_type="system",
+                            target_id="active_room_check",
+                            remarks=f"Admin performed mess operation {request.method} {request.path}",
+                            ip_address=request.remote_addr or ""
+                        )
                     return f(*args, **kwargs)
                 return error_response("Forbidden: This action cannot be performed by Admin directly.", 403)
 

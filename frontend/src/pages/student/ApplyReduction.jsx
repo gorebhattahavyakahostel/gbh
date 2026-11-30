@@ -11,6 +11,8 @@ export default function ApplyReduction() {
   const [success, setSuccess] = useState('');
   const [loading, setLoading] = useState(false);
   const [isLocked, setIsLocked] = useState(false);
+  // Minimum duration is an Admin setting; 4 days is only the fallback until it loads
+  const [minDays, setMinDays] = useState(4);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -25,6 +27,12 @@ export default function ApplyReduction() {
       }
     };
     checkLockStatus();
+    api.get('/students/me/dashboard')
+      .then((res) => {
+        const configured = res.data?.data?.metrics?.min_reduction_days;
+        if (configured) setMinDays(configured);
+      })
+      .catch(() => {});
   }, []);
 
   // Calculate in-between calendar days: exclusive of both start and end days
@@ -50,8 +58,8 @@ export default function ApplyReduction() {
       return;
     }
 
-    if (calculatedDays < 4) {
-      setError('Minimum reduction duration is 4 continuous in-between days (e.g. 22/11 to 27/11 = 4 days).');
+    if (calculatedDays < minDays) {
+      setError(`Minimum reduction duration is ${minDays} continuous in-between days (travel dates are not counted).`);
       return;
     }
 
@@ -83,7 +91,7 @@ export default function ApplyReduction() {
           <div>
             <h1 className="text-xl font-bold text-slate-900 dark:text-white">Apply for Mess Reduction</h1>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Hostel Rule: Minimum 4 in-between days (exclusive of travel dates). Example: 22/11/2026 to 29/11/2026 = 6 days.
+              Hostel Rule: Minimum {minDays} in-between days (exclusive of travel dates). Example: 22/11/2026 to 29/11/2026 = 6 days.
             </p>
           </div>
         </div>
@@ -151,11 +159,11 @@ export default function ApplyReduction() {
               <span>Calculated In-Between Duration:</span>
             </div>
             <div className="text-right">
-              <span className={`text-lg font-bold ${calculatedDays >= 4 ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-white'}`}>
+              <span className={`text-lg font-bold ${calculatedDays >= minDays ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-white'}`}>
                 {calculatedDays} Days
               </span>
-              {calculatedDays > 0 && calculatedDays < 4 && (
-                <p className="text-[11px] text-rose-500">Minimum 4 in-between days required</p>
+              {calculatedDays > 0 && calculatedDays < minDays && (
+                <p className="text-[11px] text-rose-500">Minimum {minDays} in-between days required</p>
               )}
             </div>
           </div>
@@ -177,7 +185,7 @@ export default function ApplyReduction() {
 
           <button
             type="submit"
-            disabled={loading || calculatedDays < 4 || isLocked}
+            disabled={loading || calculatedDays < minDays || isLocked}
             className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl text-sm shadow-md transition-colors disabled:opacity-50 cursor-pointer"
           >
             {loading ? 'Submitting...' : isLocked ? 'Applications Locked' : 'Submit Reduction Request'}

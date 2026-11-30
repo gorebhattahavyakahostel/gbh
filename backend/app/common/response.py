@@ -1,7 +1,7 @@
 from flask import jsonify
 from bson import ObjectId
 from bson.decimal128 import Decimal128
-from datetime import datetime, date
+from datetime import datetime, date, timezone
 
 def serialize_mongo(obj):
     """Recursively serialize MongoDB objects (ObjectId, Decimal128, datetime) for JSON response."""
@@ -19,7 +19,13 @@ def serialize_mongo(obj):
         return str(obj)
     elif isinstance(obj, Decimal128):
         return float(str(obj))
-    elif isinstance(obj, (datetime, date)):
+    elif isinstance(obj, datetime):
+        # Stored datetimes are UTC; MongoDB hands them back naive. Emit an explicit offset so
+        # browsers don't misread them as local time (which shifted every timestamp by +5:30).
+        if obj.tzinfo is None:
+            obj = obj.replace(tzinfo=timezone.utc)
+        return obj.isoformat()
+    elif isinstance(obj, date):
         return obj.isoformat()
     return obj
 

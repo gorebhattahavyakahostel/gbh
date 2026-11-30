@@ -19,6 +19,11 @@ class Config:
     # MongoDB
     MONGO_URI = os.environ.get("MONGO_URI", "mongodb://localhost:27017/gbh_db")
     MONGO_DB_NAME = os.environ.get("MONGO_DB_NAME", "gbh_db")
+    # When MongoDB is unreachable at startup, fall back to an in-memory mongomock database
+    # (handy for local demos, but nothing is persisted). Set to False in production.
+    MONGO_ALLOW_MOCK_FALLBACK = os.environ.get("MONGO_ALLOW_MOCK_FALLBACK", "True").lower() in ("true", "1", "yes")
+    # Use an in-memory database without attempting a real connection (automated tests).
+    USE_MOCK_DB = False
     
     # Timezone
     TIMEZONE = os.environ.get("TIMEZONE", "Asia/Kolkata")
@@ -29,6 +34,10 @@ class Config:
     MAX_CONTENT_LENGTH = int(os.environ.get("MAX_CONTENT_LENGTH", 10 * 1024 * 1024)) # 10MB
     ALLOWED_EXTENSIONS = {"pdf", "jpg", "jpeg", "png"}
     
+    # Fallback address for admin password-reset / data-purge OTPs when an admin account has
+    # no personal e-mail on record (it was referenced but never defined -> AttributeError).
+    ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "")
+
     # Brevo Mail API (Transactional Email)
     BREVO_API_KEY = os.environ.get("BREVO_API_KEY", "")
     MAIL_FROM = os.environ.get("MAIL_FROM") or os.environ.get("BREVO_SENDER_EMAIL", "amsubbaraya2029@gmail.com")
@@ -57,4 +66,5 @@ class Config:
     REPORT_WINDOW_DAYS_BEFORE_END = int(os.environ.get("REPORT_WINDOW_DAYS_BEFORE_END", 3))
     
     CORS_ORIGIN = os.environ.get("CORS_ORIGIN", "*")
-    FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://192.168.1.14:5173")
+    # Base URL used in activation links e-mailed to students
+    FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:5173")

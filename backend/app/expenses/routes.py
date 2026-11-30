@@ -1,4 +1,5 @@
 import os
+import re
 import uuid
 from decimal import Decimal
 from datetime import datetime, timezone
@@ -8,10 +9,21 @@ from app.extensions import mongo
 from app.config import Config
 from app.common.response import success_response, error_response
 from app.common.auth_middleware import jwt_required, require_active_mess_room, get_current_active_room_info
-from app.common.timezone import parse_date, is_date_in_period, get_current_billing_period
+from app.common.timezone import parse_date, is_date_in_period, get_current_billing_period, is_valid_period
 from app.common.validators import validate_file_signature
 from app.common.decimal_util import to_decimal128, to_decimal, format_inr
+from app.common.settings import get_report_window_days
 from app.audit.service import log_audit_event
+
+def _closed_period_error(expense, user):
+    """Mess reps may only change their own room's expenses in the active billing month."""
+    if user["role"] != "mess_representative":
+        return None
+    if int(expense["room_number"]) != int(user["assigned_room"]):
+        return error_response("Unauthorized to modify expenses of another room.", 403)
+    if expense.get("billing_period") != get_current_billing_period():
+        return error_response("Expenses from a closed billing period can only be corrected by the Admin.", 403)
+    return None
 
 expenses_bp = Blueprint("expenses", __name__)
 
@@ -95,12 +107,20 @@ def add_expense():
 
     data_payload = request.form if request.form else (request.get_json(silent=True) or {})
 
-    active_room_no = active_room.get("room_number") if active_room else 206
-    raw_room = data_payload.get("room_number") or user.get("assigned_room") or active_room_no or 206
-    try:
-        room_number = int(raw_room)
-    except (ValueError, TypeError):
-        room_number = int(active_room_no or 206)
+    if user["role"] == "admin":
+        raw_room = data_payload.get("room_number") or (active_room.get("room_number") if active_room else None)
+        if not raw_room:
+            return error_response("Room number required.", 400)
+        try:
+            room_number = int(raw_room)
+        except (TypeError, ValueError):
+            return error_response("Invalid room number.", 400)
+        if not mongo.db.rooms.find_one({"room_number": room_number}):
+            return error_response(f"Room {room_number} does not exist in mess room registry.", 400)
+    else:
+        # A mess representative always records expenses for their own (active) room;
+        # a room_number in the request must not let them book costs to another room.
+        room_number = int(user.get("assigned_room"))
 
     expense_date_str = str(data_payload.get("expense_date", "")).strip()
     category = str(data_payload.get("category", "")).strip()
@@ -118,6 +138,8 @@ def add_expense():
     # Server-side validation: Must belong to active billing period
     if user["role"] == "admin":
         expense_period = data_payload.get("billing_period") or exp_date.strftime("%Y-%m")
+        if not is_valid_period(expense_period) or not is_date_in_period(exp_date, expense_period):
+            return error_response("Expense date must fall inside the given billing period (YYYY-MM).", 400)
     else:
         expense_period = current_period
         if not is_date_in_period(exp_date, current_period):
@@ -222,7 +244,8 @@ def list_expenses():
     Admin can view 'all' periods or specific period across all rooms.
     Mess representative sees only their own active room and billing period.
     """
-    period = request.args.get("period", get_current_billing_period())
+    active_period = get_current_billing_period()
+    period = request.args.get("period") or active_period
     category = request.args.get("category")
     search = request.args.get("search", "").strip()
     date_filter = request.args.get("date")
@@ -232,7 +255,8 @@ def list_expenses():
     user = g.current_user
     if user["role"] == "mess_representative":
         query["room_number"] = int(user["assigned_room"])
-        query["billing_period"] = get_current_billing_period()
+        query["billing_period"] = active_period
+        period = active_period
     else:
         # Admin
         if period and period != "all":
@@ -248,7 +272,8 @@ def list_expenses():
     if date_filter:
         query["expense_date"] = date_filter
     if search:
-        query["description"] = {"$regex": search, "$options": "i"}
+        # Literal match: raw user input such as "(" used to be an invalid regex (HTTP 500)
+        query["description"] = {"$regex": re.escape(search), "$options": "i"}
 
     expenses = list(mongo.db.monthly_expenses.find(query).sort("expense_date", -1))
 
@@ -294,7 +319,9 @@ def list_expenses():
             "monthly_totals": serialized_monthly_totals,
             "room_totals": serialized_room_totals,
             "available_periods": distinct_periods,
-            "available_rooms": distinct_rooms
+            "available_rooms": distinct_rooms,
+            "active_billing_period": active_period,
+            "report_window_days_before_end": get_report_window_days()
         }
     })
 
@@ -325,9 +352,10 @@ def edit_expense(expense_id):
             403
         )
 
-    # Mess rep cannot edit expenses from another room
-    if user["role"] == "mess_representative" and int(expense["room_number"]) != int(user["assigned_room"]):
-        return error_response("Unauthorized to modify expenses of another room.", 403)
+    # Mess rep cannot edit expenses of another room or of an already handed-over month
+    blocked = _closed_period_error(expense, user)
+    if blocked:
+        return blocked
 
     data = request.get_json() or {}
     reason = data.get("reason", "").strip()
@@ -352,8 +380,11 @@ def edit_expense(expense_id):
             updates["category"] = norm_cat
             new_values["category"] = updates["category"]
     if "amount" in data:
-        dec = to_decimal(data["amount"])
-        if dec <= Decimal("0.00"):
+        try:
+            dec = to_decimal(data["amount"])
+        except Exception:
+            return error_response("Invalid amount value.", 400)
+        if not dec.is_finite() or dec <= Decimal("0.00"):
             return error_response("Amount must be greater than zero.", 400)
         updates["amount"] = to_decimal128(dec)
         new_values["amount"] = float(dec)
@@ -417,8 +448,9 @@ def delete_expense(expense_id):
             403
         )
 
-    if user["role"] == "mess_representative" and int(expense["room_number"]) != int(user["assigned_room"]):
-        return error_response("Unauthorized to delete expenses of another room.", 403)
+    blocked = _closed_period_error(expense, user)
+    if blocked:
+        return blocked
 
     data = request.get_json() or {}
     reason = data.get("reason", "").strip()

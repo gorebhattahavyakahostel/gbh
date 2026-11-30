@@ -5,6 +5,8 @@ from app.common.response import success_response, error_response
 from app.common.auth_middleware import jwt_required, require_active_mess_room, get_current_active_room_info
 from app.common.timezone import get_current_billing_period
 from app.common.decimal_util import to_decimal, format_inr
+from app.common.settings import get_report_window_days
+from app.rotations.service import latest_cycle_rotation
 
 mess_bp = Blueprint("mess", __name__)
 
@@ -56,12 +58,10 @@ def get_mess_dashboard():
     total_monthly_expenses = sum((to_decimal(e.get("amount")) for e in expenses), Decimal("0.00"))
     uploaded_bills_count = sum(1 for e in expenses if e.get("attachment"))
 
-    # Rotation / Handover status
-    latest_rotation = mongo.db.mess_rotations.find_one(
-        {"previous_billing_period": current_period},
-        sort=[("proposed_at", -1)]
-    )
-    upcoming_room = latest_rotation.get("upcoming_room") if latest_rotation else None
+    # Rotation / Handover status of the active room's current cycle (not another room's)
+    latest_rotation = latest_cycle_rotation(active_room)
+    is_open = latest_rotation is not None and latest_rotation.get("status") in ("proposed", "handover_submitted")
+    upcoming_room = latest_rotation.get("upcoming_room") if is_open else None
     handover_status = latest_rotation.get("status") if latest_rotation else "not_initiated"
 
     # Recent activities
@@ -85,6 +85,7 @@ def get_mess_dashboard():
         "formatted_total_monthly_expenses": format_inr(total_monthly_expenses),
         "upcoming_room": upcoming_room,
         "handover_status": handover_status,
+        "report_window_days_before_end": get_report_window_days(),
         "recent_reductions": recent_reductions,
         "recent_expenses": recent_expenses
     })

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useSearchParams, useNavigate, Link } from 'react-router-dom';
 import { ShieldCheck, Lock, Mail, KeyRound, AlertCircle, CheckCircle2, RotateCcw } from 'lucide-react';
 import api from '../../api/client';
@@ -17,6 +17,7 @@ export default function ActivateAccount() {
   const [otpSent, setOtpSent] = useState(false);
   const [loading, setLoading] = useState(false);
   const [fetchingInfo, setFetchingInfo] = useState(true);
+  const autoSentForToken = useRef(null);
 
   // Load student info from token on mount
   useEffect(() => {
@@ -30,8 +31,12 @@ export default function ActivateAccount() {
         const res = await api.get(`/auth/student-activation/info?token=${encodeURIComponent(token)}`);
         if (res.data.success) {
           setStudentInfo(res.data.data);
-          // Auto dispatch OTP on initial load
-          sendOtp(token);
+          // Auto dispatch the OTP once per token. React StrictMode runs effects twice in
+          // development, which e-mailed two different OTPs and only the second one worked.
+          if (autoSentForToken.current !== token) {
+            autoSentForToken.current = token;
+            sendOtp(token);
+          }
         }
       } catch (err) {
         setError(err.response?.data?.error || 'Invalid or expired activation link.');

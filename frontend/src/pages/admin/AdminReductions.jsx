@@ -2,13 +2,23 @@ import React, { useEffect, useState } from 'react';
 import { FileText, CheckCircle2, XCircle, AlertCircle, Edit, Clock } from 'lucide-react';
 import api from '../../api/client';
 import StatusBadge from '../../components/common/StatusBadge';
-import { formatDate, formatDateRange } from '../../utils/date';
+import { formatDate, formatDateRange, currentMonthISO } from '../../utils/date';
 
 export default function AdminReductions() {
   const [reductions, setReductions] = useState([]);
   const [statusFilter, setStatusFilter] = useState('');
-  const [period, setPeriod] = useState('2026-11');
+  const [period, setPeriod] = useState(currentMonthISO());
   const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    // Start on the active billing period (this used to be hard-coded to '2026-11')
+    api.get('/rotations/current-status')
+      .then((res) => {
+        const active = res.data?.data?.active_billing_period;
+        if (active) setPeriod(active);
+      })
+      .catch(() => {});
+  }, []);
 
   // Override Modal
   const [activeReq, setActiveReq] = useState(null);

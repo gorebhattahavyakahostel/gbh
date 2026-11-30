@@ -4,6 +4,8 @@ import {
 } from 'lucide-react';
 import api from '../../api/client';
 import { formatDate, formatMonthYear } from '../../utils/dateFormat';
+import { todayISO } from '../../utils/date';
+import ReportWindowNotice from '../../components/common/ReportWindowNotice';
 
 const STANDARD_ROOMS = [102, 103, 104, 105, 106, 107, 202, 203, 204, 205, 206, 207, 301, 302, 303, 304, 305, 306, 307];
 const DEFAULT_CATEGORIES = [
@@ -33,7 +35,8 @@ export default function AdminExpenses() {
 
   // Add Expense by Admin Modal
   const [showAddModal, setShowAddModal] = useState(false);
-  const [newExpDate, setNewExpDate] = useState('2026-11-29');
+  // Defaults to today (it was a fixed '2026-11-29')
+  const [newExpDate, setNewExpDate] = useState(todayISO());
   const [newCategory, setNewCategory] = useState('Provisions');
   const [newDesc, setNewDesc] = useState('');
   const [newAmount, setNewAmount] = useState('');
@@ -227,15 +230,11 @@ export default function AdminExpenses() {
         </button>
       </div>
 
-      {/* Report Window Active Notice */}
-      <div className="p-3.5 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-2xl flex items-center justify-between text-xs text-emerald-800 dark:text-emerald-300">
-        <div className="flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>
-            <strong>Official Report Window Active:</strong> Today is Nov 29 (under the 3-day monthly reporting window). Generating official receipts and PDF statements is fully authorized.
-          </span>
-        </div>
-      </div>
+      {/* Month-end report window (computed from today's date; it used to say "Nov 29" forever) */}
+      <ReportWindowNotice
+        period={summary?.active_billing_period}
+        windowDays={summary?.report_window_days_before_end}
+      />
 
       {/* Filter Controls */}
       <div className="flex flex-wrap items-center gap-2">
@@ -442,6 +441,7 @@ export default function AdminExpenses() {
               <div>
                 <label className="block text-slate-500 font-semibold mb-1">Category</label>
                 <select
+                  required
                   value={newCategory}
                   onChange={(e) => setNewCategory(e.target.value)}
                   className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl"

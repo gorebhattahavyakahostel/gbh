@@ -1,3 +1,5 @@
+import re
+import html
 import base64
 import smtplib
 import requests
@@ -9,8 +11,38 @@ from flask import current_app
 from app.config import Config
 from app.extensions import mongo
 
+def esc(value) -> str:
+    """HTML-escape user-supplied values before placing them in e-mail bodies."""
+    return html.escape(str(value if value is not None else ""))
+
+def _html_to_text(html_body: str) -> str:
+    text = re.sub(r"(?is)<(style|script)[^>]*>.*?</\1>", " ", html_body)
+    text = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</h\d>", "\n", text)
+    text = re.sub(r"<[^>]+>", "", text)
+    text = html.unescape(text)
+    lines = [re.sub(r"[ \t]+", " ", line).strip() for line in text.splitlines()]
+    return "\n".join(line for line in lines if line)
+
+def _print_console_email(to_email, subject, html_body, text_body=None, note=""):
+    """
+    Print an e-mail that was not actually sent (mock / unconfigured mode) to the server
+    console, so OTPs and activation links remain usable in local development.
+    """
+    message = (
+        f"[MOCK EMAIL - not sent] To: {to_email} | Subject: {subject}{note}\n"
+        f"{text_body or _html_to_text(html_body)}\n[END MOCK EMAIL]"
+    )
+    try:
+        print(message, flush=True)
+    except Exception:
+        # A non-UTF-8 console (common on Windows) must never turn an e-mail into an HTTP 500
+        try:
+            print(message.encode("ascii", "replace").decode("ascii"), flush=True)
+        except Exception:
+            pass
+
 def create_in_app_notification(
-    recipient_email: str,
+    recipient_email,
     recipient_role: str,
     title: str,
     message: str,
@@ -19,7 +51,10 @@ def create_in_app_notification(
     action_required: bool = False,
     proposed_modification: dict = None
 ):
-    """Store an in-app notification for the user."""
+    """
+    Store an in-app notification. Pass recipient_email=None to broadcast to everyone with
+    `recipient_role` (e.g. all admins). Never put secrets such as OTPs in notifications.
+    """
     try:
         doc = {
             "recipient_email": recipient_email,
@@ -75,7 +110,8 @@ def send_email(to_email: str, subject: str, html_body: str, text_body: str = Non
             })
         except Exception:
             pass
-        print(f"[MOCK EMAIL to {to_email_clean}] Subject: {subject} (Attachment: {attachment_name or 'None'})")
+        _print_console_email(to_email_clean, subject, html_body, text_body,
+                             note=f" (Attachment: {attachment_name or 'None'})")
         return True
 
     # 2. Preferred: Brevo API v3
@@ -242,7 +278,7 @@ def send_email(to_email: str, subject: str, html_body: str, text_body: str = Non
         })
     except Exception:
         pass
-    print(f"[UNCONFIGURED EMAIL to {to_email_clean}] Subject: {subject}")
+    _print_console_email(to_email_clean, subject, html_body, text_body)
     return True
 
 def get_base_email_template(title: str, content_html: str) -> str:
@@ -280,3 +316,19 @@ def get_base_email_template(title: str, content_html: str) -> str:
     </body>
     </html>
     """
+
+def send_activation_email(name: str, email: str, activation_url: str) -> bool:
+    """E-mail a student the link to verify their address and set an account password."""
+    url = esc(activation_url)
+    body = f"""
+    <p>Welcome {esc(name)},</p>
+    <p>Your GBH Hostel student profile has been created.</p>
+    <p>Please click the button below to verify your email and set your account password:</p>
+    <div style="text-align: center; margin: 25px 0;">
+      <a href="{url}" style="background-color: #2563eb; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block;">
+        Activate GBH Account
+      </a>
+    </div>
+    <p style="font-size:12px; color:#64748b;">Or paste this link into your browser:<br/>{url}</p>
+    """
+    return send_email(email, "Activate Your GBH Student Account", get_base_email_template("Account Activation", body))

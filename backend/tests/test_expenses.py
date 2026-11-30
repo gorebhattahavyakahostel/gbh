@@ -16,8 +16,10 @@ def test_add_valid_expense(client, active_rep_token):
 
 def test_past_month_expense_rejected(client, active_rep_token):
     """Past month expense date is strictly rejected."""
+    year, month = (int(part) for part in get_current_billing_period().split("-"))
+    previous = f"{year - 1}-12" if month == 1 else f"{year}-{month - 1:02d}"
     res = client.post("/api/v1/expenses", data={
-        "expense_date": "2026-10-25",
+        "expense_date": f"{previous}-25",
         "category": "Milk",
         "description": "October Milk",
         "amount": "1200.00"

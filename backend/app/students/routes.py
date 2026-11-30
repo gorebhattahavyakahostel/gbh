@@ -1,5 +1,6 @@
+import re
 import secrets
-import calendar
+from decimal import Decimal
 from datetime import datetime, timezone, timedelta
 from flask import Blueprint, request, g
 from app.extensions import mongo
@@ -7,11 +8,22 @@ from app.config import Config
 from app.common.response import success_response, error_response
 from app.common.auth_middleware import jwt_required, roles_required, require_active_mess_room
 from app.common.validators import is_valid_email, is_valid_mobile
-from app.common.decimal_util import to_decimal128
-from app.common.timezone import get_current_billing_period, get_now_local
-from app.common.security import generate_otp, hash_otp, verify_otp_hash
+from app.common.decimal_util import to_decimal, to_decimal128
+from app.common.timezone import get_current_billing_period, get_now_local, get_period_bounds, parse_date, is_valid_period
+from app.common.security import generate_otp, hash_otp, verify_otp_hash, check_otp_cooldown
+from app.common.settings import get_min_reduction_days
 from app.audit.service import log_audit_event
-from app.notifications.service import send_email, get_base_email_template, create_in_app_notification
+from app.notifications.service import send_email, get_base_email_template, send_activation_email, esc
+
+def _parse_rent(value):
+    """Return a non-negative Decimal rent, or None if the value is not a valid amount."""
+    try:
+        rent = to_decimal(value)
+    except Exception:
+        return None
+    if not rent.is_finite() or rent < Decimal("0.00"):
+        return None
+    return rent
 
 students_bp = Blueprint("students", __name__)
 
@@ -40,15 +52,13 @@ def get_student_dashboard():
 
     active_period = get_current_billing_period()
     selected_period = request.args.get("period", "").strip() or active_period
+    if not is_valid_period(selected_period):
+        selected_period = active_period
 
-    try:
-        p_parts = selected_period.split("-")
-        p_year = int(p_parts[0])
-        p_month = int(p_parts[1])
-        total_calendar_days = calendar.monthrange(p_year, p_month)[1]
-    except Exception:
-        now_local = get_now_local()
-        total_calendar_days = calendar.monthrange(now_local.year, now_local.month)[1]
+    # Count the days of the selected billing month (not merely "today's" calendar month,
+    # which can differ right after a handover).
+    _, last_day = get_period_bounds(selected_period)
+    total_calendar_days = last_day.day
 
     reductions = list(mongo.db.reductions.find({
         "student_id": student_id,
@@ -111,7 +121,8 @@ def get_student_dashboard():
             "pending_reduction_requests": pending_count,
             "rejected_reduction_days": rejected_days,
             "rejected_reduction_requests": rejected_count,
-            "remaining_billable_days": remaining_billable_days
+            "remaining_billable_days": remaining_billable_days,
+            "min_reduction_days": get_min_reduction_days()
         },
         "recent_reductions": recent_reductions,
         "recent_notifications": recent_notifications
@@ -132,10 +143,12 @@ def list_students():
     status = request.args.get("status")
 
     if search:
+        # Literal match: raw user input such as "(" used to be an invalid regex (HTTP 500)
+        pattern = re.escape(search)
         query["$or"] = [
-            {"student_id": {"$regex": search, "$options": "i"}},
-            {"name": {"$regex": search, "$options": "i"}},
-            {"email": {"$regex": search, "$options": "i"}}
+            {"student_id": {"$regex": pattern, "$options": "i"}},
+            {"name": {"$regex": pattern, "$options": "i"}},
+            {"email": {"$regex": pattern, "$options": "i"}}
         ]
     if room:
         try:
@@ -173,7 +186,7 @@ def create_student():
     email = data.get("email", "").strip().lower()
     mobile = data.get("mobile", "").strip()
     hostel_room_number = data.get("hostel_room_number")
-    joining_date = data.get("joining_date", "").strip() or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    joining_date = data.get("joining_date", "").strip() or get_now_local().strftime("%Y-%m-%d")
     monthly_rent = data.get("monthly_rent") or "3500.00"
 
     if not all([name, email, mobile, hostel_room_number]):
@@ -186,10 +199,21 @@ def create_student():
 
     try:
         room_no = int(hostel_room_number)
-    except ValueError:
+    except (TypeError, ValueError):
         return error_response("Invalid room number.", 400)
 
-    if mongo.db.students.find_one({"email": email}):
+    try:
+        parse_date(joining_date)
+    except ValueError:
+        return error_response("Invalid joining date. Expected YYYY-MM-DD.", 400)
+
+    rent = _parse_rent(monthly_rent)
+    if rent is None:
+        return error_response("Invalid monthly rent amount.", 400)
+
+    # The address must not belong to any student OR any other login (admin, mess rep);
+    # activating such a "student" would have overwritten that account's role and password.
+    if mongo.db.students.find_one({"email": email}) or mongo.db.users.find_one({"email": email}):
         return error_response(f"Email '{email}' is already registered.", 400)
 
     # Automatic Student ID generation if not explicitly provided
@@ -225,6 +249,8 @@ def create_student():
     now_utc = datetime.now(timezone.utc)
     token = secrets.token_urlsafe(32)
     token_expires = now_utc + timedelta(days=3)
+    # Remember which frontend the creator used so re-sent activation links point to it too
+    frontend_base = (request.headers.get("Origin") or Config.FRONTEND_URL).rstrip("/")
 
     new_student = {
         "student_id": student_id,
@@ -233,10 +259,11 @@ def create_student():
         "mobile": mobile,
         "hostel_room_number": room_no,
         "joining_date": joining_date,
-        "monthly_rent": to_decimal128(monthly_rent),
+        "monthly_rent": to_decimal128(rent),
         "account_status": "pending_activation",
         "activation_token": token,
         "activation_token_expires": token_expires,
+        "activation_base_url": frontend_base,
         "created_by": g.current_user["email"],
         "created_at": now_utc,
         "updated_at": now_utc
@@ -255,20 +282,7 @@ def create_student():
     )
 
     # Send activation email
-    frontend_base = request.headers.get("Origin") or Config.FRONTEND_URL
-    activation_url = f"{frontend_base}/activate?token={token}"
-    html = f"""
-    <p>Welcome {name},</p>
-    <p>Your GBH Hostel student profile has been created.</p>
-    <p>Please click the button below to verify your email and set your account password:</p>
-    <div style="text-align: center; margin: 25px 0;">
-      <a href="{activation_url}" style="background-color: #2563eb; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block;">
-        Activate GBH Account
-      </a>
-    </div>
-    <p style="font-size:12px; color:#64748b;">Or paste this link into your browser:<br/>{activation_url}</p>
-    """
-    send_email(email, "Activate Your GBH Student Account", get_base_email_template("Account Activation", html))
+    send_activation_email(name, email, f"{frontend_base}/activate?token={token}")
 
     return success_response({"student_id": student_id, "activation_token": token}, "Student account created and activation email dispatched.", 201)
 
@@ -284,6 +298,12 @@ def request_edit_otp(student_id):
     student = mongo.db.students.find_one({"student_id": student_id})
     if not student:
         return error_response("Student not found.", 404)
+
+    if not check_otp_cooldown(f"student_edit:{student_id}"):
+        return error_response(
+            f"An OTP was sent recently. Please wait {Config.OTP_RESEND_COOLDOWN_SECONDS} seconds before requesting another.",
+            429
+        )
 
     session_id = secrets.token_hex(16)
     otp = generate_otp(6)
@@ -304,7 +324,7 @@ def request_edit_otp(student_id):
 
     # Email OTP to student
     body = f"""
-    <p>Hello {student['name']},</p>
+    <p>Hello {esc(student['name'])},</p>
     <p>The Mess Representative is requesting an authorized update to your profile details.</p>
     <p>Provide this verification OTP only if you approve this modification:</p>
     <div class="otp-box">{otp}</div>
@@ -323,6 +343,9 @@ def update_student(student_id):
     - Mess Representative requires verified student OTP session.
     """
     user = g.current_user
+    if user["role"] not in ("admin", "mess_representative"):
+        return error_response("Forbidden: You cannot modify student profiles.", 403)
+
     student = mongo.db.students.find_one({"student_id": student_id})
     if not student:
         return error_response("Student not found.", 404)
@@ -333,12 +356,66 @@ def update_student(student_id):
     if user["role"] == "mess_representative":
         # Check active room
         active_room = mongo.db.rooms.find_one({"is_current_active": True})
-        if not active_room or int(active_room.get("room_number")) != int(user.get("assigned_room", -1)):
+        if not active_room or int(active_room.get("room_number")) != int(user.get("assigned_room") or -1):
             return error_response("Unauthorized: Room is not currently active.", 403)
 
-        # Requires OTP verification
-        session_id = data.get("session_id", "").strip()
-        otp = data.get("otp", "").strip()
+    # 1. Validate every requested change BEFORE the student's OTP is consumed. Invalid values
+    #    used to be dropped silently: the call reported success and still burned the OTP.
+    updates = {}
+
+    # E-mail changes (Admin only): validated here, applied after the update is saved
+    old_email = (student.get("email") or "").lower()
+    new_email = str(data.get("email") or "").strip().lower()
+    email_updated = bool(new_email) and new_email != old_email
+    if email_updated:
+        if user["role"] != "admin":
+            return error_response("Only administrators can update student email addresses.", 403)
+        if not is_valid_email(new_email):
+            return error_response("Invalid email format for student email.", 400)
+        # Check uniqueness across students and users
+        conflict_student = mongo.db.students.find_one({"email": new_email, "student_id": {"$ne": student_id}})
+        conflict_user = mongo.db.users.find_one({"email": new_email, "student_id": {"$ne": student_id}})
+        if conflict_student or conflict_user:
+            return error_response(f"Email '{new_email}' is already associated with another account.", 400)
+
+    if data.get("name") is not None:
+        new_name = str(data["name"]).strip()
+        if not new_name:
+            return error_response("Student name cannot be empty.", 400)
+        updates["name"] = new_name
+    if data.get("mobile") is not None:
+        new_mobile = str(data["mobile"]).strip()
+        if not is_valid_mobile(new_mobile):
+            return error_response("Invalid 10-digit mobile number.", 400)
+        updates["mobile"] = new_mobile
+    if data.get("hostel_room_number") not in (None, ""):
+        try:
+            updates["hostel_room_number"] = int(data["hostel_room_number"])
+        except (TypeError, ValueError):
+            return error_response("Invalid room number.", 400)
+    if data.get("monthly_rent") not in (None, ""):
+        rent = _parse_rent(data["monthly_rent"])
+        if rent is None:
+            return error_response("Invalid monthly rent amount.", 400)
+        updates["monthly_rent"] = to_decimal128(rent)
+    new_status = data.get("account_status")
+    # An e-mail change resets the account to pending_activation for self-verification instead
+    if not email_updated and new_status is not None and new_status != student.get("account_status"):
+        if new_status not in ("active", "inactive"):
+            return error_response("Account status must be 'active' or 'inactive'.", 400)
+        if student.get("account_status") == "pending_activation":
+            # The login account only exists after activation; marking the profile "active"
+            # here left the student unable to activate or log in at all.
+            return error_response("This student has not activated the account yet. Its status can be changed after activation.", 400)
+        updates["account_status"] = new_status
+
+    if not updates and not email_updated:
+        return error_response("No profile changes were supplied.", 400)
+
+    # 2. Mess representatives need the student's OTP authorization
+    if user["role"] == "mess_representative":
+        session_id = str(data.get("session_id") or "").strip()
+        otp = str(data.get("otp") or "").strip()
         if not session_id or not otp:
             return error_response("OTP and Session ID are required for mess representative profile updates.", 400)
 
@@ -349,87 +426,62 @@ def update_student(student_id):
             "is_verified": False,
             "expires_at": {"$gt": now_utc}
         })
-        if not verification or not verify_otp_hash(otp, session_id, verification["hashed_otp"]):
+        if not verification:
+            return error_response("Invalid or expired student authorization OTP.", 400)
+        if verification.get("attempts", 0) >= verification.get("max_attempts", Config.OTP_MAX_ATTEMPTS):
+            return error_response("Maximum OTP verification attempts exceeded. Please request a new OTP.", 400)
+        if not verify_otp_hash(otp, session_id, verification["hashed_otp"]):
+            mongo.db.otp_verifications.update_one({"_id": verification["_id"]}, {"$inc": {"attempts": 1}})
             return error_response("Invalid or expired student authorization OTP.", 400)
 
         # Mark OTP used
         mongo.db.otp_verifications.update_one({"_id": verification["_id"]}, {"$set": {"is_verified": True}})
 
-    elif user["role"] != "admin":
-        return error_response("Forbidden: You cannot modify student profiles.", 403)
-
-    # Apply updates
-    updates = {}
-    email_updated = False
-    old_email = (student.get("email") or "").lower()
-    new_email = (data.get("email") or "").strip().lower() if "email" in data else ""
-
-    if new_email and new_email != old_email:
-        if user["role"] != "admin":
-            return error_response("Only administrators can update student email addresses.", 403)
-        if not is_valid_email(new_email):
-            return error_response("Invalid email format for student email.", 400)
-
-        # Check uniqueness across students and users
-        conflict_student = mongo.db.students.find_one({"email": new_email, "student_id": {"$ne": student_id}})
-        conflict_user = mongo.db.users.find_one({"email": new_email, "student_id": {"$ne": student_id}})
-        if conflict_student or conflict_user:
-            return error_response(f"Email '{new_email}' is already associated with another account.", 400)
-
+    if email_updated:
         token = secrets.token_urlsafe(32)
-        token_expires = now_utc + timedelta(days=3)
+        frontend_base = (request.headers.get("Origin") or Config.FRONTEND_URL).rstrip("/")
+        updates.update({
+            "email": new_email,
+            "account_status": "pending_activation",
+            "email_verified": False,
+            "activation_token": token,
+            "activation_token_expires": now_utc + timedelta(days=3),
+            "activation_base_url": frontend_base
+        })
 
-        updates["email"] = new_email
-        updates["account_status"] = "pending_activation"
-        updates["email_verified"] = False
-        updates["activation_token"] = token
-        updates["activation_token_expires"] = token_expires
+    updates["updated_at"] = now_utc
+    mongo.db.students.update_one({"student_id": student_id}, {"$set": updates})
 
-        # Update user login record to point to new email and require verification
-        mongo.db.users.update_one(
-            {"student_id": student_id},
-            {"$set": {
-                "email": new_email,
-                "email_verified": False,
-                "updated_at": now_utc
-            }}
-        )
+    # Keep the login account in sync; a deactivated student could previously still log in.
+    user_sync = {}
+    if updates.get("account_status") in ("active", "inactive"):
+        user_sync["is_active"] = updates["account_status"] == "active"
+    if "name" in updates:
+        user_sync["name"] = updates["name"]
+    if email_updated:
+        # Point the login record at the new address and require verification
+        user_sync["email"] = new_email
+        user_sync["email_verified"] = False
+    if user_sync:
+        user_sync["updated_at"] = now_utc
+        mongo.db.users.update_one({"student_id": student_id, "role": "student"}, {"$set": user_sync})
 
-        email_updated = True
-
+    if email_updated:
         # Send verification link to student's new email address
-        frontend_base = request.headers.get("Origin") or Config.FRONTEND_URL
-        activation_url = f"{frontend_base}/activate?token={token}"
-        html = f"""
-        <p>Hello {student.get('name', 'Student')},</p>
-        <p>The hostel administration has updated your registered email address on the GBH Portal to <strong>{new_email}</strong>.</p>
+        activation_url = f"{updates['activation_base_url']}/activate?token={updates['activation_token']}"
+        html_body = f"""
+        <p>Hello {esc(student.get('name', 'Student'))},</p>
+        <p>The hostel administration has updated your registered email address on the GBH Portal to <strong>{esc(new_email)}</strong>.</p>
         <p>To verify this new email address and confirm your account, please click the button below:</p>
         <div style="text-align: center; margin: 25px 0;">
-          <a href="{activation_url}" style="background-color: #2563eb; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block;">
+          <a href="{esc(activation_url)}" style="background-color: #2563eb; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block;">
             Verify Email Address & Confirm Account
           </a>
         </div>
-        <p style="font-size:12px; color:#64748b;">Or paste this link into your browser:<br/>{activation_url}</p>
+        <p style="font-size:12px; color:#64748b;">Or paste this link into your browser:<br/>{esc(activation_url)}</p>
         <p style="font-size:12px; color:#94a3b8;">This verification link is valid for 3 days.</p>
         """
-        send_email(new_email, "Verify Your Updated GBH Email Address", get_base_email_template("Email Verification Required", html))
-
-    if "name" in data and data["name"]:
-        updates["name"] = data["name"].strip()
-    if "mobile" in data and is_valid_mobile(data["mobile"]):
-        updates["mobile"] = data["mobile"].strip()
-    if "hostel_room_number" in data:
-        updates["hostel_room_number"] = int(data["hostel_room_number"])
-    if "monthly_rent" in data:
-        updates["monthly_rent"] = to_decimal128(data["monthly_rent"])
-    if "account_status" in data and data["account_status"] in ["active", "inactive"]:
-        # If email was updated, account_status is pending_activation for self-verification
-        if not email_updated:
-            updates["account_status"] = data["account_status"]
-
-    updates["updated_at"] = now_utc
-
-    mongo.db.students.update_one({"student_id": student_id}, {"$set": updates})
+        send_email(new_email, "Verify Your Updated GBH Email Address", get_base_email_template("Email Verification Required", html_body))
 
     # Log audit
     log_audit_event(
@@ -438,8 +490,15 @@ def update_student(student_id):
         action="STUDENT_PROFILE_UPDATED",
         target_type="student",
         target_id=student_id,
-        previous_values={"name": student.get("name"), "mobile": student.get("mobile"), "email": old_email},
-        new_values=updates,
+        previous_values={
+            "name": student.get("name"),
+            "mobile": student.get("mobile"),
+            "email": old_email,
+            "hostel_room_number": student.get("hostel_room_number"),
+            "account_status": student.get("account_status")
+        },
+        # The activation token is a secret and must not be written to the audit trail
+        new_values={k: v for k, v in updates.items() if k != "activation_token"},
         remarks=data.get("remarks", "") + (" (Email updated, verification email dispatched to student)" if email_updated else ""),
         ip_address=request.remote_addr or ""
     )

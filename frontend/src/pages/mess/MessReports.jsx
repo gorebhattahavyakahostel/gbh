@@ -1,9 +1,20 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { FileText, Download, AlertCircle, CheckCircle2 } from 'lucide-react';
 import api from '../../api/client';
+import ReportWindowNotice from '../../components/common/ReportWindowNotice';
 
 export default function MessReports() {
   const [downloading, setDownloading] = useState('');
+  const [windowInfo, setWindowInfo] = useState({ period: '', days: 3 });
+
+  useEffect(() => {
+    api.get('/mess/dashboard')
+      .then((res) => {
+        const d = res.data?.data;
+        if (d) setWindowInfo({ period: d.active_billing_period, days: d.report_window_days_before_end });
+      })
+      .catch(() => {});
+  }, []);
 
   const downloadPdf = async (endpoint, filename) => {
     setDownloading(filename);
@@ -32,23 +43,8 @@ export default function MessReports() {
         </p>
       </div>
 
-      {/* 3-Day Report Window Banner */}
-      <div className="p-4 bg-gradient-to-r from-blue-500/10 via-indigo-500/10 to-emerald-500/10 border border-blue-200 dark:border-blue-800 rounded-2xl flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center font-bold">
-            <FileText className="w-5 h-5" />
-          </div>
-          <div>
-            <h4 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <span>Official 3-Day Report & Receipt Window Open</span>
-              <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 rounded-full text-[10px]">Active Today (Nov 29)</span>
-            </h4>
-            <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">
-              Today is November 29 (under the 3-day report window: Nov 28 – Nov 30). Generating official PDF statements and vouchers is fully enabled.
-            </p>
-          </div>
-        </div>
-      </div>
+      {/* Month-end report window (computed from today's date; it used to say "Nov 29" forever) */}
+      <ReportWindowNotice period={windowInfo.period} windowDays={windowInfo.days} />
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         {/* Expenses PDF Card */}

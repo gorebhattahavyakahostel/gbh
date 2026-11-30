@@ -5,7 +5,7 @@ import api from '../../api/client';
 
 export default function MessRecovery() {
   const [step, setStep] = useState(1); // 1: Room No, 2: Select 2 Students, 3: Dual OTP & Password
-  const [roomNumber, setRoomNumber] = useState('206');
+  const [roomNumber, setRoomNumber] = useState('');
   const [sessionId, setSessionId] = useState('');
   const [eligibleStudents, setEligibleStudents] = useState([]);
   const [student1Id, setStudent1Id] = useState('');
