@@ -3,7 +3,7 @@ import {
   Receipt, FileText, Download, Edit, Trash2, Calendar, Building2, Filter, Search, Plus, CheckCircle2, AlertCircle 
 } from 'lucide-react';
 import api from '../../api/client';
-import { formatDate } from '../../utils/date';
+import { formatDate, formatMonthYear } from '../../utils/dateFormat';
 
 const STANDARD_ROOMS = [102, 103, 104, 105, 106, 107, 202, 203, 204, 205, 206, 207, 301, 302, 303, 304, 305, 306, 307];
 const DEFAULT_CATEGORIES = [
@@ -352,7 +352,7 @@ export default function AdminExpenses() {
               ) : (
                 expenses.map((e) => (
                   <tr key={e.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                    <td className="py-3 px-4 font-mono text-slate-500">{e.billing_period}</td>
+                    <td className="py-3 px-4 font-mono text-slate-500">{formatMonthYear(e.billing_period)}</td>
                     <td className="py-3 px-4 font-semibold text-slate-900 dark:text-white">{formatDate(e.expense_date)}</td>
                     <td className="py-3 px-4 font-bold text-slate-800 dark:text-slate-200">Room {e.room_number}</td>
                     <td className="py-3 px-4 font-medium text-blue-600">{e.category}</td>

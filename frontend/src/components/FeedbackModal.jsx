@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import api from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { formatDateTime } from '../utils/dateFormat';
 
 export default function FeedbackModal({ isOpen, onClose }) {
   const { user } = useAuth();
@@ -320,7 +321,7 @@ export default function FeedbackModal({ isOpen, onClose }) {
 
                     <div className="flex items-center gap-1.5 text-[10px] text-slate-400 pt-1 border-t border-slate-200 dark:border-slate-700/60">
                       <Clock className="w-3 h-3" />
-                      <span>Submitted: {new Date(item.created_at).toLocaleString('en-IN')}</span>
+                      <span>Submitted: {formatDateTime(item.created_at)}</span>
                     </div>
                   </div>
                   );

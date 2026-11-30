@@ -4,6 +4,7 @@ import {
   ShieldAlert, Clock, CheckCircle2, AlertCircle, RefreshCw, Loader2, KeyRound, X, Check
 } from 'lucide-react';
 import api from '../../api/client';
+import { formatDateTime } from '../../utils/dateFormat';
 
 export default function AdminStorage() {
   const [stats, setStats] = useState(null);
@@ -342,7 +343,7 @@ export default function AdminStorage() {
                   All students, reductions, expenses, audit logs, and non-permanent accounts will be permanently destroyed on:
                 </p>
                 <p className="text-sm font-mono font-bold text-rose-950 dark:text-white mt-1">
-                  {new Date(purgeInfo.purge_at).toLocaleString()} ({purgeInfo.remaining_hours} hours remaining)
+                  {formatDateTime(purgeInfo.purge_at)} ({purgeInfo.remaining_hours} hours remaining)
                 </p>
               </div>
             </div>

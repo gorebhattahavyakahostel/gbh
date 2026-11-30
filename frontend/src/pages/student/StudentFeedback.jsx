@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import api from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
+import { formatDateTime } from '../../utils/dateFormat';
 
 export default function StudentFeedback() {
   const { user } = useAuth();
@@ -279,7 +280,7 @@ export default function StudentFeedback() {
                           {item.category?.replace('_', ' ')}
                         </span>
                         <span className="text-[11px] text-slate-400">
-                          {new Date(item.created_at).toLocaleString('en-IN')}
+                          {formatDateTime(item.created_at)}
                         </span>
                       </div>
                       <h3 className="font-bold text-slate-900 dark:text-white text-base">

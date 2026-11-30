@@ -5,6 +5,7 @@ import {
   Send, Loader2, Sparkles, Check, ChevronDown 
 } from 'lucide-react';
 import api from '../../api/client';
+import { formatDateTime } from '../../utils/dateFormat';
 
 export default function AdminFeedback() {
   const [reports, setReports] = useState([]);
@@ -253,7 +254,7 @@ export default function AdminFeedback() {
 
                   <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
                     <Clock className="w-3.5 h-3.5" />
-                    <span>Submitted: {new Date(item.created_at).toLocaleString('en-IN')}</span>
+                    <span>Submitted: {formatDateTime(item.created_at)}</span>
                   </div>
                 </div>
 

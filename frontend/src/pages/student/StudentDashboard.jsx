@@ -5,6 +5,7 @@ import api from '../../api/client';
 import StatCard from '../../components/common/StatCard';
 import StatusBadge from '../../components/common/StatusBadge';
 import { formatDate, formatDateRange } from '../../utils/date';
+import { formatMonthYear } from '../../utils/dateFormat';
 
 export default function StudentDashboard() {
   const [data, setData] = useState(null);
@@ -68,7 +69,7 @@ export default function StudentDashboard() {
           </span>
           <h1 className="text-2xl md:text-3xl font-bold">Welcome, {profile.name}</h1>
           <p className="text-blue-100 text-sm mt-1">
-            Student ID: <strong>{profile.student_id}</strong> | Selected Period: <strong>{metrics.billing_period}</strong>
+            Student ID: <strong>{profile.student_id}</strong> | Selected Period: <strong>{formatMonthYear(metrics.billing_period)}</strong>
             {metrics.billing_period === metrics.active_billing_period && (
               <span className="ml-2 inline-block px-2 py-0.5 rounded-full bg-emerald-500 text-white text-[10px] font-bold">
                 CURRENT ACTIVE
@@ -89,7 +90,7 @@ export default function StudentDashboard() {
             >
               {(metrics.available_periods || ['2026-11', '2026-10']).map((p) => (
                 <option key={p} value={p}>
-                  {p} {p === metrics.active_billing_period ? '(Active)' : ''}
+                  {formatMonthYear(p)} {p === metrics.active_billing_period ? '(Active)' : ''}
                 </option>
               ))}
             </select>
@@ -175,7 +176,7 @@ export default function StudentDashboard() {
           <div className="flex items-center justify-between mb-4">
             <div>
               <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                Reduction Requests ({metrics.billing_period})
+                Reduction Requests ({formatMonthYear(metrics.billing_period)})
               </h3>
               <p className="text-xs text-slate-400">
                 Approved days reduce your monthly food bill share
@@ -191,7 +192,7 @@ export default function StudentDashboard() {
 
           {recent_reductions.length === 0 ? (
             <p className="text-sm text-slate-500 dark:text-slate-400 py-6 text-center">
-              No reduction requests recorded for billing period {metrics.billing_period}.
+              No reduction requests recorded for billing period {formatMonthYear(metrics.billing_period)}.
             </p>
           ) : (
             <div className="overflow-x-auto">
@@ -215,7 +216,7 @@ export default function StudentDashboard() {
                         {r.total_days}d
                       </td>
                       <td className="py-3 px-3 font-mono text-xs text-slate-500">
-                        {r.billing_period}
+                        {formatMonthYear(r.billing_period)}
                       </td>
                       <td className="py-3 px-3 text-slate-500 dark:text-slate-400 truncate max-w-[150px]">
                         {r.reason}
