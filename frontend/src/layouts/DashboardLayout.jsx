@@ -10,6 +10,7 @@ import { useTheme } from '../context/ThemeContext';
 import api from '../api/client';
 import AdminInfoModal from '../components/AdminInfoModal';
 import FeedbackModal from '../components/FeedbackModal';
+import SendExpensesModal from '../components/SendExpensesModal';
 
 export default function DashboardLayout({ children }) {
   const { user, logout } = useAuth();
@@ -21,6 +22,7 @@ export default function DashboardLayout({ children }) {
   // Modals state
   const [showAdminInfoModal, setShowAdminInfoModal] = useState(false);
   const [showFeedbackModal, setShowFeedbackModal] = useState(false);
+  const [showSendExpensesModal, setShowSendExpensesModal] = useState(false);
 
   // Admin Lock & Send Expenses State
   const [isLocked, setIsLocked] = useState(false);
@@ -70,29 +72,8 @@ export default function DashboardLayout({ children }) {
     }
   };
 
-  const handleSendExpenses = async () => {
-    if (!window.confirm('Send monthly expenses statement and PDF bills to all students for the active billing period?')) {
-      return;
-    }
-    setIsSendingExpenses(true);
-    setAdminFeedback(null);
-    try {
-      const res = await api.post('/bills/send-expenses');
-      if (res.data.success) {
-        setAdminFeedback({
-          type: 'success',
-          msg: res.data.message || `Monthly expenses and PDF bills sent to ${res.data.data?.sent_count} students.`
-        });
-        setTimeout(() => setAdminFeedback(null), 8000);
-      }
-    } catch (err) {
-      setAdminFeedback({
-        type: 'error',
-        msg: err.response?.data?.error || 'Failed to dispatch monthly expenses bills.'
-      });
-    } finally {
-      setIsSendingExpenses(false);
-    }
+  const handleSendExpenses = () => {
+    setShowSendExpensesModal(true);
   };
 
   const handleLogout = async () => {
@@ -414,6 +395,15 @@ export default function DashboardLayout({ children }) {
     {/* Modals */}
     <AdminInfoModal isOpen={showAdminInfoModal} onClose={() => setShowAdminInfoModal(false)} />
     <FeedbackModal isOpen={showFeedbackModal} onClose={() => setShowFeedbackModal(false)} />
+    <SendExpensesModal
+      isOpen={showSendExpensesModal}
+      onClose={() => setShowSendExpensesModal(false)}
+      isLocked={isLocked}
+      onSent={(msg) => {
+        setAdminFeedback({ type: 'success', msg });
+        setTimeout(() => setAdminFeedback(null), 8000);
+      }}
+    />
   </div>
   );
 }
