@@ -33,7 +33,12 @@ def get_current_billing_period() -> str:
     """
     try:
         from app.extensions import mongo
-        active_bp = mongo.db.billing_periods.find_one({"status": "active"})
+        active_bp = mongo.db.billing_periods.find_one({
+            "$or": [
+                {"status": "active"},
+                {"is_active": True}
+            ]
+        })
         if active_bp and active_bp.get("period"):
             return active_bp["period"]
     except Exception:
@@ -63,6 +68,16 @@ def is_date_in_period(d: date, period_str: str) -> bool:
     """Check if a date belongs to the given 'YYYY-MM' period."""
     return d.strftime("%Y-%m") == period_str
 
+def calculate_in_between_days(from_date: date, to_date: date) -> int:
+    """
+    Calculate in-between days (exclusive of both start and end dates).
+    Example: 2026-11-22 to 2026-11-29 = 6 days (not 8).
+    Formula: max(0, (to_date - from_date).days - 1)
+    """
+    if from_date >= to_date:
+        return 0
+    return max(0, (to_date - from_date).days - 1)
+
 def calculate_inclusive_days(from_date: date, to_date: date) -> int:
-    """Inclusive calendar days: (to_date - from_date).days + 1"""
-    return (to_date - from_date).days + 1
+    """In-between calendar days: max(0, (to_date - from_date).days - 1)"""
+    return calculate_in_between_days(from_date, to_date)

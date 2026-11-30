@@ -12,6 +12,10 @@ from app.common.settings import get_min_reduction_days, get_report_window_days
 from app.audit.service import log_audit_event
 from app.rotations.service import latest_cycle_rotation
 
+import re
+from app.common.security import hash_password
+from app.config import Config
+
 admin_bp = Blueprint("admin", __name__)
 
 @admin_bp.route("/dashboard", methods=["GET"])
@@ -21,16 +25,39 @@ def get_admin_dashboard():
     """Admin Master Dashboard Aggregates."""
     current_period = get_current_billing_period()
     active_room = get_current_active_room_info()
+    active_room_no = int(active_room["room_number"]) if active_room and active_room.get("room_number") else None
 
     total_students = mongo.db.students.count_documents({})
     active_students = mongo.db.students.count_documents({"account_status": "active"})
     total_rooms = mongo.db.rooms.count_documents({})
 
-    pending_reductions = mongo.db.reductions.count_documents({"billing_period": current_period, "status": "pending"})
-    approved_reductions = mongo.db.reductions.count_documents({"billing_period": current_period, "status": "approved"})
-    rejected_reductions = mongo.db.reductions.count_documents({"billing_period": current_period, "status": "rejected"})
+    active_red_query = {"billing_period": current_period}
+    if active_room_no:
+        if active_room_no == 206:
+            active_red_query["$or"] = [
+                {"mess_room_number": 206},
+                {"mess_room_number": {"$exists": False}}
+            ]
+        else:
+            active_red_query["mess_room_number"] = active_room_no
 
-    expenses = list(mongo.db.monthly_expenses.find({"billing_period": current_period}))
+    approved_docs = list(mongo.db.reductions.find(dict(active_red_query, status="approved")))
+    approved_days = sum(r.get("total_days", 0) for r in approved_docs)
+    approved_reductions = len(approved_docs)
+
+    rejected_docs = list(mongo.db.reductions.find(dict(active_red_query, status="rejected")))
+    rejected_days = sum(r.get("total_days", 0) for r in rejected_docs)
+    rejected_reductions = len(rejected_docs)
+
+    pending_docs = list(mongo.db.reductions.find(dict(active_red_query, status="pending")))
+    pending_days = sum(r.get("total_days", 0) for r in pending_docs)
+    pending_reductions = len(pending_docs)
+
+    active_exp_query = {"billing_period": current_period}
+    if active_room_no:
+        active_exp_query["room_number"] = active_room_no
+
+    expenses = list(mongo.db.monthly_expenses.find(active_exp_query))
     expense_count = len(expenses)
     monthly_expenses_sum = sum((to_decimal(e.get("amount")) for e in expenses), Decimal("0.00"))
 
@@ -55,8 +82,11 @@ def get_admin_dashboard():
         "upcoming_room": upcoming_room,
         "active_billing_period": current_period,
         "pending_reductions": pending_reductions,
+        "pending_reduction_days": pending_days,
         "approved_reductions": approved_reductions,
+        "approved_reduction_days": approved_days,
         "rejected_reductions": rejected_reductions,
+        "rejected_reduction_days": rejected_days,
         "monthly_expenses": float(monthly_expenses_sum),
         "formatted_monthly_expenses": format_inr(monthly_expenses_sum),
         "expense_count": expense_count,
@@ -98,7 +128,7 @@ def get_settings():
         return error_response("Settings not initialized.", 500)
     # Ensure no secrets or passwords leaked
     safe_cfg = {
-        "hostel_name": cfg.get("hostel_name", "Govt Boys Hostel (GBH)"),
+        "hostel_name": cfg.get("hostel_name", "Gorebhatta Havyaka Hostel (GBH)"),
         "institution_name": cfg.get("institution_name", ""),
         "contact_email": cfg.get("contact_email", ""),
         "contact_phone": cfg.get("contact_phone", ""),
@@ -175,17 +205,45 @@ def delete_user(user_id):
     if str(user["_id"]) == str(g.current_user["id"]) or user.get("email") == g.current_user["email"]:
         return error_response("You cannot delete your own administrator account.", 400)
 
+    # Protect primary master administrator
+    if user.get("email") == "admin@gbh.local":
+        return error_response("The primary system administrator account (admin@gbh.local) is permanent and cannot be deleted.", 400)
+
+    # Protect minimum student administrator constraint if deleting an admin
+    if user.get("role") == "admin" and user.get("is_student_admin"):
+        student_admin_count = mongo.db.users.count_documents({"role": "admin", "is_student_admin": True})
+        if student_admin_count <= 1:
+            return error_response(
+                "Cannot delete administrator: At least one student administrator account must remain active in the system.",
+                400
+            )
+
     email = user.get("email", "").lower()
     data = request.get_json(silent=True) or {}
     reason = data.get("reason", "Account deleted by Administrator")
 
-    # If student role, remove associated student record too
+    # If student role, remove associated student record and linked admin account
     if user.get("role") == "student":
         student = mongo.db.students.find_one({"email": email})
         if student:
+            s_id = student.get("student_id")
+            linked_admin = mongo.db.users.find_one({
+                "role": "admin",
+                "is_student_admin": True,
+                "$or": [{"student_id": s_id}, {"original_email": email}]
+            })
+            if linked_admin:
+                student_admin_count = mongo.db.users.count_documents({"role": "admin", "is_student_admin": True})
+                if student_admin_count <= 1:
+                    return error_response(
+                        "Cannot delete user: This student is the only registered student administrator. At least one student administrator must remain active.",
+                        400
+                    )
+                mongo.db.users.delete_one({"_id": linked_admin["_id"]})
+
             mongo.db.students.delete_one({"_id": student["_id"]})
-            mongo.db.reductions.delete_many({"student_id": student.get("student_id"), "status": "pending"})
-            mongo.db.otp_verifications.delete_many({"student_id": student.get("student_id")})
+            mongo.db.reductions.delete_many({"student_id": s_id, "status": "pending"})
+            mongo.db.otp_verifications.delete_many({"student_id": s_id})
 
     # Delete user record
     mongo.db.users.delete_one({"_id": user["_id"]})
@@ -207,4 +265,202 @@ def delete_user(user_id):
     )
 
     return success_response(None, f"User account '{email}' permanently deleted.")
+
+@admin_bp.route("/email/test", methods=["POST"])
+@jwt_required
+@roles_required("admin")
+def send_test_email():
+    """Send a test email via the active email provider (Brevo/SMTP)."""
+    data = request.get_json(silent=True) or {}
+    recipient = (data.get("recipient") or g.current_user["email"]).strip()
+    subject = data.get("subject", "GBH Mail System Verification")
+    
+    html_content = f"""
+    <p>Hello,</p>
+    <p>This is a verification email from <strong>GBH Hostel Mess Management System</strong>.</p>
+    <p><strong>Provider:</strong> Brevo Transactional Mail API</p>
+    <p><strong>Recipient:</strong> {recipient}</p>
+    <p><strong>Sent At:</strong> {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}</p>
+    <p>If you are reading this email, Brevo Mail integration is working end-to-end!</p>
+    """
+    
+    from app.notifications.service import send_email, get_base_email_template
+    success = send_email(recipient, subject, get_base_email_template("Mail Verification", html_content))
+    if success:
+        return success_response({"recipient": recipient}, f"Test email successfully dispatched to {recipient} via Brevo.")
+    return error_response("Failed to dispatch test email. Check server email logs for details.", 500)
+
+@admin_bp.route("/email/logs", methods=["GET"])
+@jwt_required
+@roles_required("admin")
+def get_email_logs():
+    """Get recent email delivery logs."""
+    limit = min(int(request.args.get("limit", 20)), 100)
+    logs = list(mongo.db.email_logs.find({}).sort("timestamp", -1).limit(limit))
+    for l in logs:
+        l["_id"] = str(l["_id"])
+        if "timestamp" in l and isinstance(l["timestamp"], datetime):
+            l["timestamp"] = l["timestamp"].isoformat()
+    return success_response({"logs": logs})
+
+@admin_bp.route("/admins", methods=["GET"])
+@jwt_required
+@roles_required("admin")
+def get_admins():
+    """Retrieve all administrator accounts."""
+    admins = list(mongo.db.users.find({"role": "admin"}, {"password_hash": 0}).sort("created_at", -1))
+    for a in admins:
+        a["_id"] = str(a["_id"])
+        if "created_at" in a and isinstance(a["created_at"], datetime):
+            a["created_at"] = a["created_at"].isoformat()
+    return success_response({"admins": admins})
+
+@admin_bp.route("/admins", methods=["POST"])
+@jwt_required
+@roles_required("admin")
+def add_admin():
+    """
+    Create a new administrator account.
+    Supports creating an admin from a registered student or an external individual.
+    Automatically provisions login email in the format: {cleaned_name}@gbh.admin
+    Preserves original contact email for OTP notifications and password recovery.
+    """
+    data = request.get_json(silent=True) or {}
+    source = data.get("source", "student")
+    password = data.get("password", "").strip()
+
+    if not password or len(password) < 8:
+        return error_response("Password is required and must be at least 8 characters long.", 400)
+
+    student = None
+    if source == "student":
+        student_id = data.get("student_id", "").strip()
+        if not student_id:
+            return error_response("Please select a student from the registered roster.", 400)
+        
+        # Search student by student_id or _id
+        try:
+            student = mongo.db.students.find_one({"$or": [{"student_id": student_id}, {"_id": ObjectId(student_id)}]})
+        except Exception:
+            student = mongo.db.students.find_one({"student_id": student_id})
+        
+        if not student:
+            return error_response("Selected student was not found in the roster.", 404)
+
+        name = student.get("name", "").strip()
+        original_email = student.get("email", "").strip().lower()
+        phone = student.get("mobile", "").strip()
+        cleaned_name = re.sub(r"[^a-zA-Z0-9]", "", name).lower()
+        login_email = f"{cleaned_name}@gbh.admin"
+    elif source == "other":
+        name = data.get("name", "").strip()
+        original_email = data.get("email", "").strip().lower()
+        phone = data.get("phone", "").strip()
+        if not name or not original_email:
+            return error_response("Full Name and Contact Email are required for external administrators.", 400)
+        
+        cleaned_name = re.sub(r"[^a-zA-Z0-9]", "", name).lower()
+        custom_login = data.get("login_email", "").strip().lower()
+        if custom_login and "@" in custom_login:
+            login_email = custom_login
+        else:
+            login_email = f"{cleaned_name}@gbh.admin"
+    else:
+        return error_response("Invalid source type. Must be 'student' or 'other'.", 400)
+
+    # Check if this admin login email already exists
+    existing = mongo.db.users.find_one({"email": login_email})
+    if existing:
+        return error_response(f"An administrator account with login ID '{login_email}' already exists.", 409)
+
+    now_utc = datetime.now(timezone.utc)
+    new_admin_doc = {
+        "email": login_email,
+        "original_email": original_email,
+        "phone": phone,
+        "name": name,
+        "role": "admin",
+        "password_hash": hash_password(password),
+        "is_active": True,
+        "email_verified": True,
+        "is_student_admin": (source == "student"),
+        "student_id": student.get("student_id") if student else None,
+        "created_at": now_utc,
+        "updated_at": now_utc
+    }
+    insert_res = mongo.db.users.insert_one(new_admin_doc)
+
+    log_audit_event(
+        actor=g.current_user["email"],
+        actor_role="admin",
+        action="ADMIN_ACCOUNT_CREATED",
+        target_type="user",
+        target_id=str(insert_res.inserted_id),
+        new_values={
+            "login_email": login_email,
+            "original_email": original_email,
+            "name": name,
+            "is_student_admin": (source == "student")
+        },
+        ip_address=request.remote_addr or ""
+    )
+
+    created_admin = {
+        "_id": str(insert_res.inserted_id),
+        "name": name,
+        "email": login_email,
+        "original_email": original_email,
+        "phone": phone,
+        "role": "admin",
+        "is_student_admin": (source == "student"),
+        "student_id": student.get("student_id") if student else None,
+        "created_at": now_utc.isoformat()
+    }
+    return success_response(created_admin, f"Administrator account successfully created with login ID '{login_email}'.")
+
+@admin_bp.route("/admins/<admin_id>", methods=["DELETE"])
+@jwt_required
+@roles_required("admin")
+def delete_admin(admin_id):
+    """Delete an administrator account, protecting master admin and self-deletion."""
+    try:
+        user = mongo.db.users.find_one({"_id": ObjectId(admin_id), "role": "admin"})
+    except Exception:
+        user = mongo.db.users.find_one({"email": admin_id, "role": "admin"})
+
+    if not user:
+        return error_response("Administrator account not found.", 404)
+
+    # Protect self-deletion
+    if str(user["_id"]) == str(g.current_user["id"]) or user.get("email") == g.current_user["email"]:
+        return error_response("You cannot delete your own active administrator account.", 400)
+
+    # Protect primary master administrator
+    if user.get("email") == "admin@gbh.local":
+        return error_response("The primary system administrator account (admin@gbh.local) is permanent and cannot be deleted.", 400)
+
+    # Protect minimum student administrator constraint: at least one student admin must remain
+    if user.get("is_student_admin"):
+        student_admin_count = mongo.db.users.count_documents({"role": "admin", "is_student_admin": True})
+        if student_admin_count <= 1:
+            return error_response(
+                "Cannot delete administrator: At least one student administrator account must remain active in the system.",
+                400
+            )
+
+    mongo.db.users.delete_one({"_id": user["_id"]})
+
+    log_audit_event(
+        actor=g.current_user["email"],
+        actor_role="admin",
+        action="ADMIN_ACCOUNT_DELETED",
+        target_type="user",
+        target_id=str(user["_id"]),
+        previous_values={"email": user.get("email"), "name": user.get("name")},
+        ip_address=request.remote_addr or ""
+    )
+
+    return success_response(None, f"Administrator '{user.get('email')}' has been removed.")
+
+
 

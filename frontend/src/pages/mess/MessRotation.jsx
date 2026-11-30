@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowLeftRight, CheckCircle2, Clock, AlertCircle, Send, ShieldAlert } from 'lucide-react';
 import api from '../../api/client';
 import StatusBadge from '../../components/common/StatusBadge';
+import { formatMonthYear } from '../../utils/dateFormat';
 
 export default function MessRotation() {
   const [statusData, setStatusData] = useState(null);
@@ -122,7 +123,7 @@ export default function MessRotation() {
             <p className="text-lg font-bold text-slate-900 dark:text-white mt-1">
               Room {statusData?.current_active_room}
             </p>
-            <p className="text-emerald-600 mt-1">Operating Period {statusData?.active_billing_period}</p>
+            <p className="text-emerald-600 mt-1">Operating Period {formatMonthYear(statusData?.active_billing_period)}</p>
           </div>
           <div className="p-4 bg-slate-50 dark:bg-slate-800/60 rounded-2xl">
             <span className="text-slate-400 font-semibold uppercase">Proposed Upcoming Room</span>

@@ -1,13 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import { Receipt, Plus, Download, Edit, Trash2, AlertCircle, CheckCircle2, FileText } from 'lucide-react';
+import { Receipt, Plus, Download, Edit, Trash2, AlertCircle, CheckCircle2, FileText, Lock } from 'lucide-react';
 import api from '../../api/client';
-import { defaultDateInPeriod, todayISO } from '../../utils/dates';
+import { useAuth } from '../../context/AuthContext';
+import { formatDate, defaultDateInPeriod, todayISO } from '../../utils/date';
 
 export default function MonthlyExpenses() {
+  const { user } = useAuth();
   const [expenses, setExpenses] = useState([]);
   const [summary, setSummary] = useState(null);
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [isLocked, setIsLocked] = useState(false);
 
   // Add Expense Form Modal
   const [showAddModal, setShowAddModal] = useState(false);
@@ -39,6 +42,10 @@ export default function MonthlyExpenses() {
           setCategory(catRes.data.data[0]);
         }
       }
+      const lockRes = await api.get('/reductions/lock-status');
+      if (lockRes.data.success) {
+        setIsLocked(Boolean(lockRes.data.data.is_locked));
+      }
     } catch (e) {
       // ignore
     } finally {
@@ -55,9 +62,10 @@ export default function MonthlyExpenses() {
     setError('');
     setSuccess('');
 
-    const formData = new FormData();
-    formData.append('expense_date', expenseDate);
-    formData.append('category', category);
+    if (isLocked) {
+      setError('Expense recording is currently locked by administration.');
+      return;
+    }
     formData.append('description', description);
     formData.append('amount', amount);
     if (billFile) {
@@ -167,12 +175,25 @@ export default function MonthlyExpenses() {
             }
             setShowAddModal(true);
           }}
-          className="flex items-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold shadow-md transition-all self-start sm:self-auto"
+          disabled={isLocked}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold shadow-md transition-all self-start sm:self-auto ${
+            isLocked
+              ? 'bg-slate-400 dark:bg-slate-700 text-white cursor-not-allowed opacity-60'
+              : 'bg-blue-600 hover:bg-blue-700 text-white cursor-pointer'
+          }`}
+          title={isLocked ? 'Expense recording is locked by admin' : 'Record new expense'}
         >
-          <Plus className="w-4 h-4" />
-          <span>Record Expense</span>
+          {isLocked ? <Lock className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+          <span>{isLocked ? 'Locked by Admin' : 'Record Expense'}</span>
         </button>
       </div>
+
+      {isLocked && (
+        <div className="p-4 bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-800 rounded-2xl text-xs font-semibold text-rose-700 dark:text-rose-300 flex items-center gap-2.5 shadow-xs">
+          <Lock className="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400" />
+          <span>Portal Locked by Administration (Read-Only Mode): Mess room operations are locked. New expenses cannot be recorded, and existing expenses cannot be edited or deleted.</span>
+        </div>
+      )}
 
       {/* Financial Summary Card */}
       {summary && (
@@ -203,7 +224,7 @@ export default function MonthlyExpenses() {
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-400 uppercase tracking-wider font-semibold bg-slate-50/50 dark:bg-slate-800/30">
-                <th className="py-3 px-4">Date</th>
+                <th className="py-3 px-4">Date (DD/MM/YYYY)</th>
                 <th className="py-3 px-4">Category</th>
                 <th className="py-3 px-4">Description</th>
                 <th className="py-3 px-4">Amount (INR)</th>
@@ -214,7 +235,7 @@ export default function MonthlyExpenses() {
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
               {expenses.map((e) => (
                 <tr key={e.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                  <td className="py-3 px-4 font-semibold text-slate-900 dark:text-white">{e.expense_date}</td>
+                  <td className="py-3 px-4 font-semibold text-slate-900 dark:text-white">{formatDate(e.expense_date)}</td>
                   <td className="py-3 px-4 font-medium text-blue-600 dark:text-blue-400">{e.category}</td>
                   <td className="py-3 px-4 text-slate-600 dark:text-slate-300 max-w-[200px] truncate">{e.description}</td>
                   <td className="py-3 px-4 font-bold text-slate-900 dark:text-white">
@@ -242,22 +263,28 @@ export default function MonthlyExpenses() {
                       <Receipt className="w-4 h-4 inline" />
                     </button>
                     <button
+                      disabled={isLocked && user?.role === 'mess_representative'}
                       onClick={() => {
+                        if (isLocked && user?.role === 'mess_representative') return;
                         setEditExpense(e);
                         setEditDesc(e.description);
                         setEditAmount(e.amount);
                         setEditReason('');
                         setError('');
                       }}
-                      className="text-slate-500 hover:text-blue-600 p-1 rounded-lg"
-                      title="Edit"
+                      className="text-slate-500 hover:text-blue-600 disabled:opacity-40 disabled:cursor-not-allowed p-1 rounded-lg"
+                      title={isLocked && user?.role === 'mess_representative' ? 'Portal locked by admin (Read-Only)' : 'Edit Expense'}
                     >
                       <Edit className="w-4 h-4 inline" />
                     </button>
                     <button
-                      onClick={() => handleDeleteExpense(e.id)}
-                      className="text-slate-500 hover:text-rose-600 p-1 rounded-lg"
-                      title="Delete"
+                      disabled={isLocked && user?.role === 'mess_representative'}
+                      onClick={() => {
+                        if (isLocked && user?.role === 'mess_representative') return;
+                        handleDeleteExpense(e.id);
+                      }}
+                      className="text-slate-500 hover:text-rose-600 disabled:opacity-40 disabled:cursor-not-allowed p-1 rounded-lg"
+                      title={isLocked && user?.role === 'mess_representative' ? 'Portal locked by admin (Read-Only)' : 'Delete Expense'}
                     >
                       <Trash2 className="w-4 h-4 inline" />
                     </button>
@@ -314,13 +341,12 @@ export default function MonthlyExpenses() {
               </div>
 
               <div>
-                <label className="block text-slate-500 font-semibold mb-1">Description</label>
+                <label className="block text-slate-500 font-semibold mb-1">Description (Optional)</label>
                 <input
                   type="text"
-                  required
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder="e.g. 50kg Rice, 10kg Toor Dal"
+                  placeholder="e.g. 50kg Rice, 10kg Toor Dal (Optional)"
                   className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-xl"
                 />
               </div>

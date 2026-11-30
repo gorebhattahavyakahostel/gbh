@@ -9,7 +9,7 @@ from app.common.response import success_response, error_response
 from app.common.auth_middleware import jwt_required, roles_required, require_active_mess_room
 from app.common.validators import is_valid_email, is_valid_mobile
 from app.common.decimal_util import to_decimal, to_decimal128
-from app.common.timezone import get_current_billing_period, get_now_local, get_period_bounds, parse_date
+from app.common.timezone import get_current_billing_period, get_now_local, get_period_bounds, parse_date, is_valid_period
 from app.common.security import generate_otp, hash_otp, verify_otp_hash, check_otp_cooldown
 from app.common.settings import get_min_reduction_days
 from app.audit.service import log_audit_event
@@ -50,34 +50,59 @@ def get_student_dashboard():
     if not student:
         return error_response("Student record not found.", 404)
 
-    current_period = get_current_billing_period()
-    # Count the days of the billing month the reductions belong to (not merely "today's"
-    # calendar month, which can differ right after a handover).
-    _, last_day = get_period_bounds(current_period)
+    active_period = get_current_billing_period()
+    selected_period = request.args.get("period", "").strip() or active_period
+    if not is_valid_period(selected_period):
+        selected_period = active_period
+
+    # Count the days of the selected billing month (not merely "today's" calendar month,
+    # which can differ right after a handover).
+    _, last_day = get_period_bounds(selected_period)
     total_calendar_days = last_day.day
 
     reductions = list(mongo.db.reductions.find({
         "student_id": student_id,
-        "billing_period": current_period
+        "billing_period": selected_period
     }))
 
     approved_days = 0
+    approved_count = 0
+    pending_days = 0
     pending_count = 0
+    rejected_days = 0
     rejected_count = 0
+
     for r in reductions:
         status = r.get("status")
+        days = int(r.get("total_days", 0))
         if status == "approved":
-            approved_days += r.get("total_days", 0)
+            approved_days += days
+            approved_count += 1
         elif status == "pending":
+            pending_days += days
             pending_count += 1
         elif status == "rejected":
+            rejected_days += days
             rejected_count += 1
 
     remaining_billable_days = max(0, total_calendar_days - approved_days)
 
-    recent_reductions = list(mongo.db.reductions.find({
-        "student_id": student_id
-    }).sort("submitted_at", -1).limit(5))
+    # Fetch available periods for student dropdown
+    student_periods = mongo.db.reductions.distinct("billing_period", {"student_id": student_id})
+    all_periods = sorted(list(set(student_periods + [active_period, "2026-11", "2026-10"])), reverse=True)
+
+    # Recent reductions for the selected period (fallback to all recent if empty)
+    period_reductions = list(mongo.db.reductions.find({
+        "student_id": student_id,
+        "billing_period": selected_period
+    }).sort("submitted_at", -1).limit(10))
+
+    if not period_reductions:
+        recent_reductions = list(mongo.db.reductions.find({
+            "student_id": student_id
+        }).sort("submitted_at", -1).limit(5))
+    else:
+        recent_reductions = period_reductions
 
     recent_notifications = list(mongo.db.notifications.find({
         "recipient_email": user["email"]
@@ -86,10 +111,15 @@ def get_student_dashboard():
     return success_response({
         "profile": student,
         "metrics": {
-            "billing_period": current_period,
+            "billing_period": selected_period,
+            "active_billing_period": active_period,
+            "available_periods": all_periods,
             "total_calendar_days": total_calendar_days,
             "approved_reduction_days": approved_days,
+            "approved_reduction_requests": approved_count,
+            "pending_reduction_days": pending_days,
             "pending_reduction_requests": pending_count,
+            "rejected_reduction_days": rejected_days,
             "rejected_reduction_requests": rejected_count,
             "remaining_billable_days": remaining_billable_days,
             "min_reduction_days": get_min_reduction_days()
@@ -332,6 +362,22 @@ def update_student(student_id):
     # 1. Validate every requested change BEFORE the student's OTP is consumed. Invalid values
     #    used to be dropped silently: the call reported success and still burned the OTP.
     updates = {}
+
+    # E-mail changes (Admin only): validated here, applied after the update is saved
+    old_email = (student.get("email") or "").lower()
+    new_email = str(data.get("email") or "").strip().lower()
+    email_updated = bool(new_email) and new_email != old_email
+    if email_updated:
+        if user["role"] != "admin":
+            return error_response("Only administrators can update student email addresses.", 403)
+        if not is_valid_email(new_email):
+            return error_response("Invalid email format for student email.", 400)
+        # Check uniqueness across students and users
+        conflict_student = mongo.db.students.find_one({"email": new_email, "student_id": {"$ne": student_id}})
+        conflict_user = mongo.db.users.find_one({"email": new_email, "student_id": {"$ne": student_id}})
+        if conflict_student or conflict_user:
+            return error_response(f"Email '{new_email}' is already associated with another account.", 400)
+
     if data.get("name") is not None:
         new_name = str(data["name"]).strip()
         if not new_name:
@@ -353,7 +399,8 @@ def update_student(student_id):
             return error_response("Invalid monthly rent amount.", 400)
         updates["monthly_rent"] = to_decimal128(rent)
     new_status = data.get("account_status")
-    if new_status is not None and new_status != student.get("account_status"):
+    # An e-mail change resets the account to pending_activation for self-verification instead
+    if not email_updated and new_status is not None and new_status != student.get("account_status"):
         if new_status not in ("active", "inactive"):
             return error_response("Account status must be 'active' or 'inactive'.", 400)
         if student.get("account_status") == "pending_activation":
@@ -362,7 +409,7 @@ def update_student(student_id):
             return error_response("This student has not activated the account yet. Its status can be changed after activation.", 400)
         updates["account_status"] = new_status
 
-    if not updates:
+    if not updates and not email_updated:
         return error_response("No profile changes were supplied.", 400)
 
     # 2. Mess representatives need the student's OTP authorization
@@ -390,18 +437,51 @@ def update_student(student_id):
         # Mark OTP used
         mongo.db.otp_verifications.update_one({"_id": verification["_id"]}, {"$set": {"is_verified": True}})
 
+    if email_updated:
+        token = secrets.token_urlsafe(32)
+        frontend_base = (request.headers.get("Origin") or Config.FRONTEND_URL).rstrip("/")
+        updates.update({
+            "email": new_email,
+            "account_status": "pending_activation",
+            "email_verified": False,
+            "activation_token": token,
+            "activation_token_expires": now_utc + timedelta(days=3),
+            "activation_base_url": frontend_base
+        })
+
     updates["updated_at"] = now_utc
     mongo.db.students.update_one({"student_id": student_id}, {"$set": updates})
 
     # Keep the login account in sync; a deactivated student could previously still log in.
     user_sync = {}
-    if "account_status" in updates:
+    if updates.get("account_status") in ("active", "inactive"):
         user_sync["is_active"] = updates["account_status"] == "active"
     if "name" in updates:
         user_sync["name"] = updates["name"]
+    if email_updated:
+        # Point the login record at the new address and require verification
+        user_sync["email"] = new_email
+        user_sync["email_verified"] = False
     if user_sync:
         user_sync["updated_at"] = now_utc
         mongo.db.users.update_one({"student_id": student_id, "role": "student"}, {"$set": user_sync})
+
+    if email_updated:
+        # Send verification link to student's new email address
+        activation_url = f"{updates['activation_base_url']}/activate?token={updates['activation_token']}"
+        html_body = f"""
+        <p>Hello {esc(student.get('name', 'Student'))},</p>
+        <p>The hostel administration has updated your registered email address on the GBH Portal to <strong>{esc(new_email)}</strong>.</p>
+        <p>To verify this new email address and confirm your account, please click the button below:</p>
+        <div style="text-align: center; margin: 25px 0;">
+          <a href="{esc(activation_url)}" style="background-color: #2563eb; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block;">
+            Verify Email Address & Confirm Account
+          </a>
+        </div>
+        <p style="font-size:12px; color:#64748b;">Or paste this link into your browser:<br/>{esc(activation_url)}</p>
+        <p style="font-size:12px; color:#94a3b8;">This verification link is valid for 3 days.</p>
+        """
+        send_email(new_email, "Verify Your Updated GBH Email Address", get_base_email_template("Email Verification Required", html_body))
 
     # Log audit
     log_audit_event(
@@ -413,15 +493,18 @@ def update_student(student_id):
         previous_values={
             "name": student.get("name"),
             "mobile": student.get("mobile"),
+            "email": old_email,
             "hostel_room_number": student.get("hostel_room_number"),
             "account_status": student.get("account_status")
         },
-        new_values=updates,
-        remarks=data.get("remarks", ""),
+        # The activation token is a secret and must not be written to the audit trail
+        new_values={k: v for k, v in updates.items() if k != "activation_token"},
+        remarks=data.get("remarks", "") + (" (Email updated, verification email dispatched to student)" if email_updated else ""),
         ip_address=request.remote_addr or ""
     )
 
-    return success_response(None, "Student profile updated successfully.")
+    msg = "Student profile updated successfully. A verification link has been emailed to the new address for student self-verification." if email_updated else "Student profile updated successfully."
+    return success_response(None, msg)
 
 @students_bp.route("/<student_id>", methods=["DELETE"])
 @jwt_required
@@ -439,12 +522,27 @@ def delete_student(student_id):
     data = request.get_json(silent=True) or {}
     reason = data.get("reason", "Administrative deletion by Warden")
 
+    # If this student is also a student admin, cascade remove the admin account
+    linked_admin = mongo.db.users.find_one({
+        "role": "admin",
+        "is_student_admin": True,
+        "$or": [{"student_id": student_id}, {"original_email": email}]
+    })
+    if linked_admin:
+        student_admin_count = mongo.db.users.count_documents({"role": "admin", "is_student_admin": True})
+        if student_admin_count <= 1:
+            return error_response(
+                "Cannot delete student: This student is the only active student administrator. At least one student administrator must remain active.",
+                400
+            )
+        mongo.db.users.delete_one({"_id": linked_admin["_id"]})
+
     # 1. Delete student profile
     mongo.db.students.delete_one({"student_id": student_id})
 
-    # 2. Delete associated login account
+    # 2. Delete associated student user login account
     if email:
-        mongo.db.users.delete_one({"email": email})
+        mongo.db.users.delete_one({"email": email, "role": "student"})
 
     # 3. Clean up OTPs and pending reductions
     mongo.db.otp_verifications.delete_many({"student_id": student_id})

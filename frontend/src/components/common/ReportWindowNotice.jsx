@@ -1,6 +1,6 @@
 import React from 'react';
 import { FileText } from 'lucide-react';
-import { getReportWindow, formatDay } from '../../utils/dates';
+import { getReportWindow, formatDate } from '../../utils/date';
 
 const BADGES = {
   open: { label: 'Open Today', className: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' },
@@ -15,7 +15,7 @@ const BADGES = {
 export default function ReportWindowNotice({ period, windowDays }) {
   const { start, end, days, status } = getReportWindow(period, windowDays);
   const badge = BADGES[status];
-  const range = `${formatDay(start)} – ${formatDay(end)}`;
+  const range = `${formatDate(start)} – ${formatDate(end)}`;
 
   let detail;
   if (status === 'open') {
@@ -23,7 +23,7 @@ export default function ReportWindowNotice({ period, windowDays }) {
   } else if (status === 'upcoming') {
     detail = `The ${days}-day month-end report window for ${period || 'this month'} runs ${range}.`;
   } else {
-    detail = `The ${days}-day month-end report window for ${period || 'this month'} ended on ${formatDay(end)}.`;
+    detail = `The ${days}-day month-end report window for ${period || 'this month'} ended on ${formatDate(end)}.`;
   }
 
   return (

@@ -6,6 +6,7 @@ import {
 import api from '../../api/client';
 import StatCard from '../../components/common/StatCard';
 import StatusBadge from '../../components/common/StatusBadge';
+import { formatMonthYear } from '../../utils/dateFormat';
 
 export default function MessDashboard() {
   const [data, setData] = useState(null);
@@ -59,7 +60,7 @@ export default function MessDashboard() {
           </span>
           <h1 className="text-2xl md:text-3xl font-bold">Active Mess Operations Portal</h1>
           <p className="text-slate-300 text-sm mt-1">
-            Billing Period: <strong>{data.active_billing_period}</strong> &bull; Upcoming Handover: <strong>{data.upcoming_room ? `Room ${data.upcoming_room}` : 'Not Proposed'}</strong>
+            Billing Period: <strong>{formatMonthYear(data.active_billing_period)}</strong> &bull; Upcoming Handover: <strong>{data.upcoming_room ? `Room ${data.upcoming_room}` : 'Not Proposed'}</strong>
           </p>
         </div>
         <div className="flex gap-2">
@@ -97,7 +98,7 @@ export default function MessDashboard() {
         <StatCard
           title="Approved Reductions"
           value={data.approved_reductions}
-          subtitle="Absence approved"
+          subtitle={`${data.approved_reduction_days || 0} days sanctioned`}
           icon={CheckCircle2}
           color="emerald"
         />

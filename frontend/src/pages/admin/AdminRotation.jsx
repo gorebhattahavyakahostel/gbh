@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowLeftRight, CheckCircle2, XCircle, AlertCircle, ShieldCheck, Zap } from 'lucide-react';
 import api from '../../api/client';
 import StatusBadge from '../../components/common/StatusBadge';
+import { formatDate, formatMonthYear } from '../../utils/dateFormat';
 
 const ALL_19_ROOMS = [102, 103, 104, 105, 106, 107, 202, 203, 204, 205, 206, 207, 301, 302, 303, 304, 305, 306, 307];
 
@@ -143,7 +144,7 @@ export default function AdminRotation() {
           <h3 className="text-2xl font-black text-slate-900 dark:text-white mt-1">
             Room {statusData?.current_active_room}
           </h3>
-          <p className="text-emerald-600 mt-1">Authorized for Period {statusData?.active_billing_period}</p>
+          <p className="text-emerald-600 mt-1">Authorized for Period {formatMonthYear(statusData?.active_billing_period)}</p>
         </div>
         <div>
           <span className="text-slate-400 font-semibold uppercase">Proposed Rotation</span>
@@ -254,13 +255,13 @@ export default function AdminRotation() {
                 {statusData.history.map((h) => (
                   <tr key={h.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                     <td className="py-2.5 px-3 text-slate-500">
-                      {new Date(h.submitted_at || h.created_at).toLocaleDateString()}
+                      {formatDate(h.submitted_at || h.created_at)}
                     </td>
                     <td className="py-2.5 px-3 font-bold text-slate-900 dark:text-white">
                       Room {h.previous_active_room} &rarr; Room {h.upcoming_room}
                     </td>
                     <td className="py-2.5 px-3 font-mono text-slate-600 dark:text-slate-300">
-                      {h.billing_period}
+                      {formatMonthYear(h.billing_period)}
                     </td>
                     <td className="py-2.5 px-3">{h.student_count} residents</td>
                     <td className="py-2.5 px-3 font-bold text-emerald-600">

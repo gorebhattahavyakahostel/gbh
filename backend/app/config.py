@@ -2,7 +2,12 @@ import os
 from datetime import timedelta
 from dotenv import load_dotenv
 
-load_dotenv()
+_backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_env_path = os.path.join(_backend_dir, ".env")
+if os.path.exists(_env_path):
+    load_dotenv(_env_path)
+else:
+    load_dotenv()
 
 class Config:
     PORT = int(os.environ.get("PORT", 5000))
@@ -29,7 +34,18 @@ class Config:
     MAX_CONTENT_LENGTH = int(os.environ.get("MAX_CONTENT_LENGTH", 10 * 1024 * 1024)) # 10MB
     ALLOWED_EXTENSIONS = {"pdf", "jpg", "jpeg", "png"}
     
-    # SMTP
+    # Fallback address for admin password-reset / data-purge OTPs when an admin account has
+    # no personal e-mail on record (it was referenced but never defined -> AttributeError).
+    ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "")
+
+    # Brevo Mail API (Transactional Email)
+    BREVO_API_KEY = os.environ.get("BREVO_API_KEY", "")
+    MAIL_FROM = os.environ.get("MAIL_FROM") or os.environ.get("BREVO_SENDER_EMAIL", "amsubbaraya2029@gmail.com")
+    MAIL_FROM_NAME = os.environ.get("MAIL_FROM_NAME") or os.environ.get("BREVO_SENDER_NAME", "GBH")
+    BREVO_SENDER_EMAIL = MAIL_FROM
+    BREVO_SENDER_NAME = MAIL_FROM_NAME
+
+    # SMTP (Fallback if Brevo is not configured)
     SMTP_HOST = os.environ.get("SMTP_HOST", "")
     SMTP_PORT = int(os.environ.get("SMTP_PORT", 587))
     SMTP_USERNAME = os.environ.get("SMTP_USERNAME", "")

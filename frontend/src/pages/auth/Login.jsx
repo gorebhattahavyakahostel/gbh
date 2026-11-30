@@ -1,15 +1,18 @@
 import React, { useState } from 'react';
 import { useNavigate, Link, useSearchParams } from 'react-router-dom';
-import { Lock, Mail, Building2, Shield, AlertCircle, ArrowRight } from 'lucide-react';
+import { Lock, Mail, Building2, Shield, AlertCircle, ArrowRight, Sun, Moon, Eye, EyeOff } from 'lucide-react';
 import api from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
+import { useTheme } from '../../context/ThemeContext';
 
 export default function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const { login } = useAuth();
+  const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
@@ -41,14 +44,17 @@ export default function Login() {
     }
   };
 
-  const setPreset = (presetEmail, presetPwd) => {
-    setEmail(presetEmail);
-    setPassword(presetPwd);
-    setError('');
-  };
-
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-4">
+    <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-4 relative">
+      <button
+        onClick={toggleTheme}
+        className="absolute top-6 right-6 p-2.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 shadow-xs hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+        title={theme === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Theme'}
+        aria-label="Toggle Theme"
+      >
+        {theme === 'dark' ? <Sun className="w-5 h-5 text-amber-400" /> : <Moon className="w-5 h-5" />}
+      </button>
+
       <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-8 shadow-xl">
         {/* Brand Header */}
         <div className="text-center mb-8">
@@ -61,7 +67,7 @@ export default function Login() {
           </p>
         </div>
 
-        {searchParams.get('expired') && (
+        {!error && searchParams.get('expired') && (
           <div className="mb-4 p-3 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 rounded-xl text-xs text-amber-700 dark:text-amber-300 flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>Your session has expired. Please log in again.</span>
@@ -87,7 +93,7 @@ export default function Login() {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="name@gbh.local"
+                placeholder="messroom206@ghb.com"
                 className="w-full pl-11 pr-4 py-2.5 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition-colors"
               />
             </div>
@@ -108,13 +114,22 @@ export default function Login() {
             <div className="relative">
               <Lock className="w-5 h-5 absolute left-3.5 top-3 text-slate-400" />
               <input
-                type="password"
+                type={showPassword ? 'text' : 'password'}
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="w-full pl-11 pr-4 py-2.5 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition-colors"
+                className="w-full pl-11 pr-11 py-2.5 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition-colors"
               />
+              <button
+                type="button"
+                onClick={() => setShowPassword(!showPassword)}
+                className="absolute right-3.5 top-3 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors"
+                tabIndex={-1}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+              >
+                {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+              </button>
             </div>
           </div>
 
@@ -128,38 +143,8 @@ export default function Login() {
           </button>
         </form>
 
-        {/* Quick Demo Presets */}
-        <div className="mt-8 pt-6 border-t border-slate-200 dark:border-slate-800">
-          <p className="text-xs font-semibold uppercase tracking-wider text-slate-400 text-center mb-3">
-            Quick Fill Accounts
-          </p>
-          <div className="grid grid-cols-3 gap-2">
-            <button
-              type="button"
-              onClick={() => setPreset('admin@gbh.local', 'Admin@GBH2026!')}
-              className="px-2 py-1.5 text-xs font-medium rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200"
-            >
-              Admin
-            </button>
-            <button
-              type="button"
-              onClick={() => setPreset('rep206@gbh.local', 'MessRep@206!')}
-              className="px-2 py-1.5 text-xs font-medium rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950 dark:hover:bg-emerald-900 text-emerald-800 dark:text-emerald-300"
-            >
-              Mess Rep (206)
-            </button>
-            <button
-              type="button"
-              onClick={() => setPreset('aarav.sharma@gbh.local', 'Student@GBH001!')}
-              className="px-2 py-1.5 text-xs font-medium rounded-lg bg-blue-50 hover:bg-blue-100 dark:bg-blue-950 dark:hover:bg-blue-900 text-blue-800 dark:text-blue-300"
-            >
-              Student
-            </button>
-          </div>
-        </div>
-
         {/* Special Mess Account Recovery Link */}
-        <div className="mt-6 text-center text-xs text-slate-500 dark:text-slate-400">
+        <div className="mt-8 text-center text-xs text-slate-500 dark:text-slate-400">
           Mess Representative?{' '}
           <Link to="/mess-recovery" className="font-semibold text-blue-600 dark:text-blue-400 hover:underline">
             Recover Mess Password (Dual-Student OTP)

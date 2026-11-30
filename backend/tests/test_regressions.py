@@ -84,7 +84,7 @@ def test_students_only_see_and_mark_their_own_notifications(client):
     karthik = token_for(client, *KARTHIK)
     period = get_current_billing_period()
     res = client.post("/api/v1/reductions/apply", headers=auth(aarav), json={
-        "from_date": f"{period}-10", "to_date": f"{period}-13", "reason": "Symposium",
+        "from_date": f"{period}-10", "to_date": f"{period}-15", "reason": "Symposium",
     })
     assert res.status_code == 201
 
@@ -219,7 +219,7 @@ def test_admin_min_reduction_days_setting_is_enforced(client):
 
     period = get_current_billing_period()
     res = client.post("/api/v1/reductions/apply", headers=auth(aarav), json={
-        "from_date": f"{period}-10", "to_date": f"{period}-12", "reason": "Three day trip",
+        "from_date": f"{period}-10", "to_date": f"{period}-13", "reason": "Two day trip",
     })
     assert res.status_code == 201
     metrics = client.get("/api/v1/students/me/dashboard", headers=auth(aarav)).get_json()["data"]["metrics"]
@@ -242,7 +242,7 @@ def test_only_the_student_can_cancel_a_reduction(client):
     rep = token_for(client, *REP206)
     period = get_current_billing_period()
     res = client.post("/api/v1/reductions/apply", headers=auth(aarav), json={
-        "from_date": f"{period}-10", "to_date": f"{period}-13", "reason": "Symposium",
+        "from_date": f"{period}-10", "to_date": f"{period}-15", "reason": "Symposium",
     })
     request_id = res.get_json()["data"]["request_id"]
     assert client.post(f"/api/v1/reductions/{request_id}/cancel", headers=auth(rep)).status_code == 403
@@ -267,6 +267,17 @@ def test_rep_cannot_change_closed_period_records(client):
     assert res.status_code == 403
     res = client.put(f"/api/v1/expenses/{old_expense}", headers=auth(admin), json={"amount": "5", "reason": "fix"})
     assert res.status_code == 200
+
+
+def test_rep_cannot_record_an_expense_for_another_room(client):
+    rep = token_for(client, *REP206)
+    res = client.post("/api/v1/expenses", headers=auth(rep), data={
+        "expense_date": f"{get_current_billing_period()}-05", "room_number": "301",
+        "category": "Provisions", "description": "Rice", "amount": "100.00",
+    })
+    assert res.status_code == 201
+    expense = mongo.db.monthly_expenses.find_one({"_id": ObjectId(res.get_json()["data"]["expense_id"])})
+    assert expense["room_number"] == 206  # the request's room_number is ignored for reps
 
 
 def test_admin_expense_requires_a_registered_room(client):

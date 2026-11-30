@@ -1,12 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, XCircle, Clock, AlertCircle } from 'lucide-react';
+import { CheckCircle2, XCircle, Clock, AlertCircle, Lock } from 'lucide-react';
 import api from '../../api/client';
+import { useAuth } from '../../context/AuthContext';
 import StatusBadge from '../../components/common/StatusBadge';
 
 export default function ReductionManagement() {
+  const { user } = useAuth();
   const [reductions, setReductions] = useState([]);
   const [statusFilter, setStatusFilter] = useState('');
   const [loading, setLoading] = useState(true);
+  const [isLocked, setIsLocked] = useState(false);
 
   // Decision Modal
   const [activeReq, setActiveReq] = useState(null);
@@ -14,6 +17,17 @@ export default function ReductionManagement() {
   const [decisionRemarks, setDecisionRemarks] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+
+  const fetchLockStatus = async () => {
+    try {
+      const res = await api.get('/reductions/lock-status');
+      if (res.data.success) {
+        setIsLocked(Boolean(res.data.data.is_locked));
+      }
+    } catch (e) {
+      // ignore
+    }
+  };
 
   const fetchReductions = async () => {
     try {
@@ -30,6 +44,7 @@ export default function ReductionManagement() {
   };
 
   useEffect(() => {
+    fetchLockStatus();
     fetchReductions();
   }, [statusFilter]);
 
@@ -72,6 +87,15 @@ export default function ReductionManagement() {
           <option value="rejected">Rejected</option>
         </select>
       </div>
+
+      {isLocked && (
+        <div className="p-3.5 bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 rounded-2xl flex items-center gap-2.5 text-xs text-amber-800 dark:text-amber-300">
+          <Lock className="w-4 h-4 shrink-0 text-amber-600" />
+          <span>
+            <strong>Portal Locked by Administration (Read-Only Mode):</strong> Student reductions cannot be approved or rejected by the mess representative while the portal is locked.
+          </span>
+        </div>
+      )}
 
       <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
@@ -147,21 +171,30 @@ export default function ReductionManagement() {
               </div>
             )}
 
+            {isLocked && user?.role === 'mess_representative' && (
+              <div className="p-3 bg-amber-50 dark:bg-amber-950 border border-amber-200 dark:border-amber-800 rounded-xl text-amber-800 dark:text-amber-300 text-xs flex items-center gap-2">
+                <Lock className="w-4 h-4 shrink-0 text-amber-600" />
+                <span>Portal is locked by administration. Reductions cannot be approved or rejected (Read-Only Mode).</span>
+              </div>
+            )}
+
             <form onSubmit={handleDecision} className="space-y-3 text-xs">
               <div>
                 <label className="block text-slate-500 font-semibold mb-1">Decision</label>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
+                    disabled={isLocked && user?.role === 'mess_representative'}
                     onClick={() => setDecisionAction('approved')}
-                    className={`py-2 rounded-xl font-bold border ${decisionAction === 'approved' ? 'bg-emerald-500 text-white border-emerald-500' : 'bg-slate-100 text-slate-700'}`}
+                    className={`py-2 rounded-xl font-bold border disabled:opacity-50 ${decisionAction === 'approved' ? 'bg-emerald-500 text-white border-emerald-500' : 'bg-slate-100 text-slate-700'}`}
                   >
                     Approve
                   </button>
                   <button
                     type="button"
+                    disabled={isLocked && user?.role === 'mess_representative'}
                     onClick={() => setDecisionAction('rejected')}
-                    className={`py-2 rounded-xl font-bold border ${decisionAction === 'rejected' ? 'bg-rose-500 text-white border-rose-500' : 'bg-slate-100 text-slate-700'}`}
+                    className={`py-2 rounded-xl font-bold border disabled:opacity-50 ${decisionAction === 'rejected' ? 'bg-rose-500 text-white border-rose-500' : 'bg-slate-100 text-slate-700'}`}
                   >
                     Reject
                   </button>
@@ -172,10 +205,11 @@ export default function ReductionManagement() {
                 <label className="block text-slate-500 font-semibold mb-1">Decision Remarks</label>
                 <input
                   type="text"
+                  disabled={isLocked && user?.role === 'mess_representative'}
                   value={decisionRemarks}
                   onChange={(e) => setDecisionRemarks(e.target.value)}
                   placeholder="e.g. Sanctioned by mess committee"
-                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-xl"
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-xl disabled:opacity-50"
                 />
               </div>
 
@@ -185,11 +219,12 @@ export default function ReductionManagement() {
                   onClick={() => setActiveReq(null)}
                   className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-xl"
                 >
-                  Cancel
+                  Close
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-blue-600 text-white font-semibold rounded-xl"
+                  disabled={isLocked && user?.role === 'mess_representative'}
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold rounded-xl"
                 >
                   Submit Decision
                 </button>

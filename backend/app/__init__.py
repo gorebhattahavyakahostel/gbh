@@ -35,7 +35,10 @@ def create_app(config_class=Config):
     from app.reports.routes import reports_bp
     from app.mess.routes import mess_bp
     from app.admin.routes import admin_bp
+    from app.admin.storage_routes import storage_bp
     from app.notifications.routes import notifications_bp
+    from app.bills.routes import bills_bp
+    from app.feedback.routes import feedback_bp
 
     app.register_blueprint(auth_bp, url_prefix="/api/v1/auth")
     app.register_blueprint(students_bp, url_prefix="/api/v1/students")
@@ -46,9 +49,22 @@ def create_app(config_class=Config):
     app.register_blueprint(reports_bp, url_prefix="/api/v1/reports")
     app.register_blueprint(mess_bp, url_prefix="/api/v1/mess")
     app.register_blueprint(admin_bp, url_prefix="/api/v1/admin")
+    app.register_blueprint(storage_bp, url_prefix="/api/v1/admin/storage")
     app.register_blueprint(notifications_bp, url_prefix="/api/v1/notifications")
+    app.register_blueprint(bills_bp, url_prefix="/api/v1/bills")
+    app.register_blueprint(feedback_bp, url_prefix="/api/v1/feedback")
 
     # Centralized Error Handlers
+    from pymongo.errors import PyMongoError, ServerSelectionTimeoutError
+
+    @app.errorhandler(ServerSelectionTimeoutError)
+    @app.errorhandler(PyMongoError)
+    def database_error(e):
+        return error_response(
+            "Database connection error. Please ensure your current IP address is whitelisted (or 0.0.0.0/0 allowed) in MongoDB Atlas Network Access.",
+            503
+        )
+
     @app.errorhandler(400)
     def bad_request(e):
         return error_response("Bad request.", 400)
@@ -73,13 +89,37 @@ def create_app(config_class=Config):
     def internal_error(e):
         return error_response("An internal server error occurred.", 500)
 
-    @app.route("/api/v1/health")
-    def health_check():
+    @app.route("/", methods=["GET"])
+    def home():
         return jsonify({
-            "status": "healthy",
-            "application": "GBH Hostel Mess Management System",
-            "version": "1.0.0",
-            "database": "connected (mock)" if mongo.is_mock else "connected (mongodb)"
-        })
+            "success": True,
+            "message": "GBH Backend API is running",
+            "status": "healthy"
+        }), 200
+
+        
+    @app.route("/api/v1/health", methods=["GET"])
+    def health_check():
+        try:
+            mongo.db.command("ping")
+
+            return jsonify({
+                "success": True,
+                "status": "healthy",
+                "application": "GBH Hostel Mess Management System",
+                "version": "1.0.0",
+                "database": "connected"
+            }), 200
+
+        except Exception:
+            app.logger.exception("Health check database ping failed")
+
+            return jsonify({
+                "success": False,
+                "status": "degraded",
+                "application": "GBH Hostel Mess Management System",
+                "version": "1.0.0",
+                "database": "disconnected"
+            }), 503
 
     return app

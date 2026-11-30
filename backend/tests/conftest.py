@@ -18,15 +18,53 @@ class MockDBConfig(Config):
 
 @pytest.fixture(scope="session")
 def app():
-    # Never send real e-mail from tests, even when the developer's .env configures SMTP
+    # Never send real e-mail from tests, even when the developer's .env configures Brevo/SMTP
     # (send_email reads the class-level Config, so patch it there).
     Config.SMTP_HOST = ""
+    Config.BREVO_API_KEY = ""
     flask_app = create_app(MockDBConfig)
     assert mongo.is_mock, "Tests must run against the in-memory database"
 
     with flask_app.app_context():
         seed_database()
+        mongo.db.settings.update_one(
+            {"key": "system_config"},
+            {"$set": {"reductions_locked": False}},
+            upsert=True
+        )
+        _create_test_residents()
         yield flask_app
+
+
+def _create_test_residents():
+    """
+    Students used by student1_token / student2_token. They previously existed only in a
+    developer's real database (the old fixture connected to MONGO_URI), so every isolated
+    test run failed with 14 setup errors.
+    """
+    from datetime import datetime, timezone
+    from app.common.security import hash_password
+    from app.common.decimal_util import to_decimal128
+
+    now_utc = datetime.now(timezone.utc)
+    residents = [
+        ("GBH-TEST-102A", "Shrikrishna Hegde", "shrikrishna.hegde.102@gbh.local", "9876501021"),
+        ("GBH-TEST-102B", "Tejas Bhat", "tejas.bhat.102@gbh.local", "9876501022"),
+    ]
+    for student_id, name, email, mobile in residents:
+        if mongo.db.students.find_one({"email": email}):
+            continue
+        mongo.db.students.insert_one({
+            "student_id": student_id, "name": name, "email": email, "mobile": mobile,
+            "hostel_room_number": 102, "joining_date": "2026-01-10",
+            "monthly_rent": to_decimal128("1200.00"), "account_status": "active",
+            "created_at": now_utc, "updated_at": now_utc,
+        })
+        mongo.db.users.insert_one({
+            "email": email, "password_hash": hash_password("Student@GBH2026!"),
+            "role": "student", "student_id": student_id, "name": name, "is_active": True,
+            "created_at": now_utc, "updated_at": now_utc,
+        })
 
 
 @pytest.fixture(autouse=True)
@@ -51,6 +89,13 @@ def admin_token(client):
 
 @pytest.fixture
 def active_rep_token(client):
+    from app.common.security import _rate_limit_cache
+    _rate_limit_cache.clear()
+    mongo.db.users.update_one(
+        {"email": "rep206@gbh.local"},
+        {"$set": {"is_active": True, "failed_login_attempts": 0, "lockout_until": None}}
+    )
+    mongo.db.rooms.update_one({"room_number": 206}, {"$set": {"is_current_active": True}})
     res = client.post("/api/v1/auth/login", json={
         "email": "rep206@gbh.local",
         "password": "MessRep@206!"
@@ -72,18 +117,22 @@ def inactive_rep_token(client):
 
 @pytest.fixture
 def student1_token(client):
+    from app.common.security import _rate_limit_cache
+    _rate_limit_cache.clear()
     res = client.post("/api/v1/auth/login", json={
-        "email": "aarav.sharma@gbh.local",
-        "password": "Student@GBH001!"
+        "email": "shrikrishna.hegde.102@gbh.local",
+        "password": "Student@GBH2026!"
     })
     assert res.status_code == 200
     return res.get_json()["data"]["token"]
 
 @pytest.fixture
 def student2_token(client):
+    from app.common.security import _rate_limit_cache
+    _rate_limit_cache.clear()
     res = client.post("/api/v1/auth/login", json={
-        "email": "rohan.verma@gbh.local",
-        "password": "Student@GBH002!"
+        "email": "tejas.bhat.102@gbh.local",
+        "password": "Student@GBH2026!"
     })
     assert res.status_code == 200
     return res.get_json()["data"]["token"]

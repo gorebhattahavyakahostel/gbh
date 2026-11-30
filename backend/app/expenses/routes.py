@@ -27,6 +27,49 @@ def _closed_period_error(expense, user):
 
 expenses_bp = Blueprint("expenses", __name__)
 
+CATEGORY_ALIASES = {
+    "milk & dairy": "Milk",
+    "dairy": "Milk",
+    "milk": "Milk",
+    "vegetables": "Vegetables and coconut",
+    "vegetable": "Vegetables and coconut",
+    "vegetables and coconut": "Vegetables and coconut",
+    "coconut": "Vegetables and coconut",
+    "provisions": "Provisions",
+    "provision": "Provisions",
+    "fuel & gas": "Gas cylinders",
+    "fuel": "Gas cylinders",
+    "gas": "Gas cylinders",
+    "gas cylinders": "Gas cylinders",
+    "cook salary": "Cook salary",
+    "additional cook salary": "Additional cook salary",
+    "sweeper salary": "Sweeper salary",
+    "electricity": "Electricity",
+    "power": "Electricity",
+    "paper bill": "Paper bill",
+    "cleaning": "Cleaning accessories",
+    "cleaning accessories": "Cleaning accessories",
+    "waste disposal": "Waste disposal",
+    "maintenance": "Other",
+    "other": "Other",
+}
+
+def normalize_category(cat: str):
+    """Normalize common category aliases and casing to canonical configured categories."""
+    if not cat:
+        return cat
+    cat_clean = cat.strip()
+    cat_lower = cat_clean.lower()
+    
+    if cat_lower in CATEGORY_ALIASES:
+        return CATEGORY_ALIASES[cat_lower]
+
+    for allowed in get_allowed_categories():
+        if allowed.lower() == cat_lower:
+            return allowed
+            
+    return cat_clean
+
 def get_allowed_categories():
     """Retrieve configured expense categories from DB or fallback."""
     cfg = mongo.db.settings.find_one({"key": "system_config"})
@@ -50,28 +93,42 @@ def add_expense():
     Enforces that expense date must belong to active billing month.
     """
     user = g.current_user
+
+    cfg = mongo.db.settings.find_one({"key": "system_config"})
+    if cfg and cfg.get("reductions_locked", False):
+        if user["role"] != "admin":
+            return error_response(
+                "Expense entry is currently locked by administration. Mess room representatives cannot record new expenses while portal is locked.",
+                403
+            )
+
     active_room = get_current_active_room_info()
     current_period = get_current_billing_period()
 
-    room_number = user.get("assigned_room")
+    data_payload = request.form if request.form else (request.get_json(silent=True) or {})
+
     if user["role"] == "admin":
-        room_number = request.form.get("room_number") or (active_room.get("room_number") if active_room else None)
-        if not room_number:
+        raw_room = data_payload.get("room_number") or (active_room.get("room_number") if active_room else None)
+        if not raw_room:
             return error_response("Room number required.", 400)
         try:
-            room_number = int(room_number)
+            room_number = int(raw_room)
         except (TypeError, ValueError):
             return error_response("Invalid room number.", 400)
         if not mongo.db.rooms.find_one({"room_number": room_number}):
             return error_response(f"Room {room_number} does not exist in mess room registry.", 400)
+    else:
+        # A mess representative always records expenses for their own (active) room;
+        # a room_number in the request must not let them book costs to another room.
+        room_number = int(user.get("assigned_room"))
 
-    expense_date_str = request.form.get("expense_date", "").strip()
-    category = request.form.get("category", "").strip()
-    description = request.form.get("description", "").strip()
-    amount_str = request.form.get("amount", "").strip()
+    expense_date_str = str(data_payload.get("expense_date", "")).strip()
+    category = str(data_payload.get("category", "")).strip()
+    description = str(data_payload.get("description", "")).strip() or category
+    amount_str = str(data_payload.get("amount", "")).strip()
 
-    if not all([expense_date_str, category, description, amount_str]):
-        return error_response("Expense date, category, description, and amount are required.", 400)
+    if not all([expense_date_str, category, amount_str]):
+        return error_response("Expense date, category, and amount are required.", 400)
 
     try:
         exp_date = parse_date(expense_date_str)
@@ -80,7 +137,7 @@ def add_expense():
 
     # Server-side validation: Must belong to active billing period
     if user["role"] == "admin":
-        expense_period = request.form.get("billing_period") or exp_date.strftime("%Y-%m")
+        expense_period = data_payload.get("billing_period") or exp_date.strftime("%Y-%m")
         if not is_valid_period(expense_period) or not is_date_in_period(exp_date, expense_period):
             return error_response("Expense date must fall inside the given billing period (YYYY-MM).", 400)
     else:
@@ -93,8 +150,9 @@ def add_expense():
             )
 
     categories = get_allowed_categories()
+    category = normalize_category(category)
     if category not in categories:
-        return error_response(f"Invalid category '{category}'. Must be one of configured categories.", 400)
+        return error_response(f"Invalid category '{category}'. Must be one of configured categories: {', '.join(categories)}", 400)
 
     try:
         dec_amount = to_decimal(amount_str)
@@ -286,6 +344,14 @@ def edit_expense(expense_id):
     if not expense:
         return error_response("Expense record not found.", 404)
 
+    # Portal lock check: mess rep cannot edit expenses while locked
+    cfg = mongo.db.settings.find_one({"key": "system_config"})
+    if cfg and cfg.get("reductions_locked", False) and user["role"] == "mess_representative":
+        return error_response(
+            "Portal is currently locked by administration. Mess room representatives cannot edit expenses while locked (Read-Only mode).",
+            403
+        )
+
     # Mess rep cannot edit expenses of another room or of an already handed-over month
     blocked = _closed_period_error(expense, user)
     if blocked:
@@ -308,9 +374,11 @@ def edit_expense(expense_id):
     if "description" in data and data["description"]:
         updates["description"] = data["description"].strip()
         new_values["description"] = updates["description"]
-    if "category" in data and data["category"] in get_allowed_categories():
-        updates["category"] = data["category"]
-        new_values["category"] = updates["category"]
+    if "category" in data:
+        norm_cat = normalize_category(data["category"])
+        if norm_cat in get_allowed_categories():
+            updates["category"] = norm_cat
+            new_values["category"] = updates["category"]
     if "amount" in data:
         try:
             dec = to_decimal(data["amount"])
@@ -371,6 +439,14 @@ def delete_expense(expense_id):
     expense = mongo.db.monthly_expenses.find_one({"_id": obj_id})
     if not expense:
         return error_response("Expense record not found.", 404)
+
+    # Portal lock check: mess rep cannot delete expenses while locked
+    cfg = mongo.db.settings.find_one({"key": "system_config"})
+    if cfg and cfg.get("reductions_locked", False) and user["role"] == "mess_representative":
+        return error_response(
+            "Portal is currently locked by administration. Mess room representatives cannot delete expenses while locked (Read-Only mode).",
+            403
+        )
 
     blocked = _closed_period_error(expense, user)
     if blocked:

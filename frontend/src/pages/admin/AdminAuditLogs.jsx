@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Shield, Search } from 'lucide-react';
 import api from '../../api/client';
+import { formatDateTime } from '../../utils/dateFormat';
 
 export default function AdminAuditLogs() {
   const [logs, setLogs] = useState([]);
@@ -49,7 +50,7 @@ export default function AdminAuditLogs() {
               {logs.map((log) => (
                 <tr key={log.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                   <td className="py-2.5 px-4 text-slate-500 whitespace-nowrap">
-                    {new Date(log.timestamp).toLocaleString()}
+                    {formatDateTime(log.timestamp)}
                   </td>
                   <td className="py-2.5 px-4 font-semibold text-slate-800 dark:text-slate-200">{log.actor}</td>
                   <td className="py-2.5 px-4 uppercase text-[10px] text-blue-600 font-bold">{log.actor_role}</td>

@@ -6,6 +6,7 @@ import {
 import api from '../../api/client';
 import StatCard from '../../components/common/StatCard';
 import StatusBadge from '../../components/common/StatusBadge';
+import { formatMonthYear, formatDateTime } from '../../utils/dateFormat';
 
 export default function AdminDashboard() {
   const [data, setData] = useState(null);
@@ -49,7 +50,7 @@ export default function AdminDashboard() {
           </span>
           <h1 className="text-2xl md:text-3xl font-bold">GBH Control & Governance Center</h1>
           <p className="text-blue-200 text-sm mt-1">
-            Active Billing Period: <strong>{data.active_billing_period}</strong> &bull; Current Active Mess: <strong>Room {data.current_active_room}</strong>
+            Active Billing Period: <strong>{formatMonthYear(data.active_billing_period)}</strong> &bull; Current Active Mess: <strong>Room {data.current_active_room}</strong>
           </p>
         </div>
         <div className="flex gap-2">
@@ -106,21 +107,21 @@ export default function AdminDashboard() {
         <StatCard
           title="Pending Reductions"
           value={data.pending_reductions}
-          subtitle="Awaiting decision"
+          subtitle={`${data.pending_reduction_days || 0} days awaiting`}
           icon={Clock}
           color="amber"
         />
         <StatCard
           title="Approved Reductions"
           value={data.approved_reductions}
-          subtitle="Sanctioned absences"
+          subtitle={`${data.approved_reduction_days || 0} days sanctioned`}
           icon={CheckCircle2}
           color="emerald"
         />
         <StatCard
           title="Rejected Reductions"
           value={data.rejected_reductions}
-          subtitle="Declined requests"
+          subtitle={`${data.rejected_reduction_days || 0} days declined`}
           icon={XCircle}
           color="rose"
         />
@@ -150,7 +151,7 @@ export default function AdminDashboard() {
                 {a.remarks && <p className="text-slate-500 italic mt-0.5">{a.remarks}</p>}
               </div>
               <span className="text-slate-400 shrink-0">
-                {new Date(a.timestamp).toLocaleString()}
+                {formatDateTime(a.timestamp)}
               </span>
             </div>
           ))}

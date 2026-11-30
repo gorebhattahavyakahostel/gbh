@@ -15,7 +15,9 @@ import StudentDashboard from './pages/student/StudentDashboard';
 import StudentProfile from './pages/student/StudentProfile';
 import ApplyReduction from './pages/student/ApplyReduction';
 import ReductionHistory from './pages/student/ReductionHistory';
-import MyBillsComingSoon from './pages/student/MyBillsComingSoon';
+import MyBill from './pages/student/MyBill';
+import StudentAdminInfo from './pages/student/StudentAdminInfo';
+import StudentFeedback from './pages/student/StudentFeedback';
 
 // Mess Representative Pages
 import MessDashboard from './pages/mess/MessDashboard';
@@ -24,6 +26,7 @@ import ReductionManagement from './pages/mess/ReductionManagement';
 import MonthlyExpenses from './pages/mess/MonthlyExpenses';
 import MessReports from './pages/mess/MessReports';
 import MessRotation from './pages/mess/MessRotation';
+import MessBillSplit from './pages/mess/MessBillSplit';
 
 // Admin Pages
 import AdminDashboard from './pages/admin/AdminDashboard';
@@ -34,8 +37,12 @@ import AdminRotation from './pages/admin/AdminRotation';
 import AdminReductions from './pages/admin/AdminReductions';
 import AdminExpenses from './pages/admin/AdminExpenses';
 import AdminReports from './pages/admin/AdminReports';
+import AdminBillSplit from './pages/admin/AdminBillSplit';
 import AdminAuditLogs from './pages/admin/AdminAuditLogs';
 import AdminSettings from './pages/admin/AdminSettings';
+import AdminManagement from './pages/admin/AdminManagement';
+import AdminStorage from './pages/admin/AdminStorage';
+import AdminFeedback from './pages/admin/AdminFeedback';
 
 // Common Pages
 import NotificationsPage from './pages/common/NotificationsPage';
@@ -122,7 +129,23 @@ export default function App() {
               path="/student/my-bills"
               element={
                 <ProtectedRoute allowedRoles={['student']}>
-                  <MyBillsComingSoon />
+                  <MyBill />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/student/admin-info"
+              element={
+                <ProtectedRoute allowedRoles={['student', 'mess_representative', 'admin']}>
+                  <StudentAdminInfo />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/student/feedback"
+              element={
+                <ProtectedRoute allowedRoles={['student', 'mess_representative', 'admin']}>
+                  <StudentFeedback />
                 </ProtectedRoute>
               }
             />
@@ -157,6 +180,14 @@ export default function App() {
               element={
                 <ProtectedRoute allowedRoles={['mess_representative', 'admin']}>
                   <MonthlyExpenses />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/mess/bill-split"
+              element={
+                <ProtectedRoute allowedRoles={['mess_representative', 'admin']}>
+                  <MessBillSplit />
                 </ProtectedRoute>
               }
             />
@@ -235,6 +266,14 @@ export default function App() {
               }
             />
             <Route
+              path="/admin/bill-split"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminBillSplit />
+                </ProtectedRoute>
+              }
+            />
+            <Route
               path="/admin/reports"
               element={
                 <ProtectedRoute allowedRoles={['admin']}>
@@ -255,6 +294,30 @@ export default function App() {
               element={
                 <ProtectedRoute allowedRoles={['admin']}>
                   <AdminSettings />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/admins"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminManagement />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/storage"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminStorage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/feedback"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminFeedback />
                 </ProtectedRoute>
               }
             />

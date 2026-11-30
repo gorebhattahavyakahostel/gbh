@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { FileText, Download } from 'lucide-react';
 import api from '../../api/client';
 import ReportWindowNotice from '../../components/common/ReportWindowNotice';
-import { currentMonthISO } from '../../utils/dates';
+import { currentMonthISO } from '../../utils/date';
 
 export default function AdminReports() {
   const [downloading, setDownloading] = useState('');

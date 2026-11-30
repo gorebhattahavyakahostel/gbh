@@ -1,5 +1,6 @@
 import uuid
 import secrets
+from bson import ObjectId
 from datetime import datetime, timezone, timedelta
 from flask import Blueprint, request, g
 from app.extensions import mongo
@@ -7,8 +8,8 @@ from app.config import Config
 from app.common.response import success_response, error_response
 from app.common.security import (
     hash_password, verify_password, generate_otp, hash_otp, verify_otp_hash,
-    generate_jwt_token, check_rate_limit, reset_rate_limit, check_otp_cooldown,
-    password_change_fields
+    generate_jwt_token, check_rate_limit, reset_rate_limit, is_rate_limited, record_rate_limit_attempt,
+    check_otp_cooldown, password_change_fields
 )
 from app.common.auth_middleware import jwt_required, get_current_active_room_info
 from app.common.timezone import as_utc
@@ -63,11 +64,25 @@ def login():
 
     ip = request.remote_addr or "unknown"
     rate_key = f"login:{ip}:{email}"
-    if not check_rate_limit(rate_key, Config.LOGIN_MAX_ATTEMPTS, Config.LOGIN_LOCKOUT_MINUTES * 60):
+    if is_rate_limited(rate_key, Config.LOGIN_MAX_ATTEMPTS, Config.LOGIN_LOCKOUT_MINUTES * 60):
         return error_response("Too many failed login attempts. Please try again after 15 minutes.", 429)
 
     user = mongo.db.users.find_one({"email": email})
     if not user:
+        # Check alias format e.g. messroom206@ghb.com, messroom206@gbh.com, rep206@gbh.local
+        import re
+        m = re.match(r"^(?:messroom|rep)(\d+)@(ghb\.com|gbh\.com|gbh\.local)$", email)
+        if m:
+            room_no = int(m.group(1))
+            user = mongo.db.users.find_one({"role": "mess_representative", "assigned_room": room_no})
+
+    if not user and ("@ghb.admin" in email or "@gbh.admin" in email):
+        # Support interchangeable admin domains: @ghb.admin and @gbh.admin
+        alt_email = email.replace("@ghb.admin", "@gbh.admin") if "@ghb.admin" in email else email.replace("@gbh.admin", "@ghb.admin")
+        user = mongo.db.users.find_one({"email": alt_email, "role": "admin"})
+
+    if not user:
+        record_rate_limit_attempt(rate_key)
         return error_response("Invalid email or password.", 401)
 
     now_utc = datetime.now(timezone.utc)
@@ -78,6 +93,7 @@ def login():
         return error_response("Account temporarily locked due to excessive failed attempts. Please try later.", 403)
 
     if not verify_password(user.get("password_hash", ""), password):
+        record_rate_limit_attempt(rate_key)
         # Increment failed attempts (an expired lockout starts a fresh count)
         failed = (0 if lockout else user.get("failed_login_attempts", 0)) + 1
         update_data = {"failed_login_attempts": failed, "lockout_until": None}
@@ -85,15 +101,6 @@ def login():
             update_data["lockout_until"] = now_utc + timedelta(minutes=Config.LOGIN_LOCKOUT_MINUTES)
         mongo.db.users.update_one({"_id": user["_id"]}, {"$set": update_data})
         return error_response("Invalid email or password.", 401)
-
-    if not user.get("is_active", True):
-        return error_response("This account has been deactivated. Contact administration.", 403)
-
-    # Success: reset lockout
-    reset_rate_limit(rate_key)
-    mongo.db.users.update_one({"_id": user["_id"]}, {
-        "$set": {"failed_login_attempts": 0, "lockout_until": None, "last_login_at": now_utc}
-    })
 
     role = user["role"]
     assigned_room = user.get("assigned_room")
@@ -120,6 +127,19 @@ def login():
                 f"Access Denied: Mess Room {assigned_room} is not currently active. Only the representative of the active mess room (Room {active_room_number}) can log in.",
                 403
             )
+        # Ensure active mess room representative user record is active
+        if not user.get("is_active"):
+            mongo.db.users.update_one({"_id": user["_id"]}, {"$set": {"is_active": True}})
+            user["is_active"] = True
+    else:
+        if not user.get("is_active", True):
+            return error_response("This account has been deactivated. Contact administration.", 403)
+
+    # Success: reset lockout
+    reset_rate_limit(rate_key)
+    mongo.db.users.update_one({"_id": user["_id"]}, {
+        "$set": {"failed_login_attempts": 0, "lockout_until": None, "last_login_at": now_utc}
+    })
 
     token_payload = {
         "sub": str(user["_id"]),
@@ -394,12 +414,81 @@ def activate_student():
 def student_forgot_password():
     data = request.get_json() or {}
     email = data.get("email", "").strip().lower()
+    if not email:
+        return error_response("Email address is required.", 400)
+
+    # 1. Check if an administrator account matches this email or alias
+    admin_user = mongo.db.users.find_one({"email": email, "role": "admin"})
+    if not admin_user and ("@ghb.admin" in email or "@gbh.admin" in email):
+        alt_email = email.replace("@ghb.admin", "@gbh.admin") if "@ghb.admin" in email else email.replace("@gbh.admin", "@ghb.admin")
+        admin_user = mongo.db.users.find_one({"email": alt_email, "role": "admin"})
+
+    if admin_user:
+        # Route OTP to administrator's original verified contact email (e.g. shriaigal@gmail.com)
+        target_email = admin_user.get("original_email")
+        if not target_email and admin_user.get("student_id"):
+            st = mongo.db.students.find_one({"student_id": admin_user["student_id"]})
+            if st and st.get("email"):
+                target_email = st["email"]
+
+        if not target_email or "@ghb.admin" in target_email or "@gbh.admin" in target_email:
+            target_email = Config.ADMIN_EMAIL
+
+        if not check_otp_cooldown(f"admin_reset:{admin_user['_id']}"):
+            return otp_cooldown_error()
+
+        session_id = str(uuid.uuid4())
+        otp = generate_otp(6)
+        hashed_otp = hash_otp(otp, session_id)
+        now_utc = datetime.now(timezone.utc)
+        expires_at = now_utc + timedelta(minutes=Config.OTP_EXPIRY_MINUTES)
+
+        mongo.db.otp_verifications.insert_one({
+            "session_id": session_id,
+            "purpose": "admin_password_reset",
+            "target_user_id": str(admin_user["_id"]),
+            "target_email": target_email,
+            "login_email": admin_user["email"],
+            "hashed_otp": hashed_otp,
+            "attempts": 0,
+            "max_attempts": Config.OTP_MAX_ATTEMPTS,
+            "expires_at": expires_at,
+            "is_verified": False,
+            "created_at": now_utc
+        })
+
+        # Send OTP email to administrator's real email
+        admin_name = admin_user.get("name", "Administrator")
+        html_content = f"""
+        <p>Hello {esc(admin_name)},</p>
+        <p>A password reset was requested for your GBH Administrator account (<code>{esc(admin_user['email'])}</code>).</p>
+        <div class="otp-box">{otp}</div>
+        <p>This verification OTP has been routed to your registered personal email address: <strong>{esc(target_email)}</strong>.</p>
+        <p>This OTP is valid for <strong>{Config.OTP_EXPIRY_MINUTES} minutes</strong>. Do not share it with anyone.</p>
+        """
+        # The OTP travels by e-mail only; it must never be copied into in-app notifications.
+        send_email(target_email, "GBH Admin Password Reset OTP", get_base_email_template("Admin Password Reset", html_content))
+
+        # Mask email for privacy preview
+        masked_target = target_email
+        if "@" in target_email:
+            parts = target_email.split("@")
+            u = parts[0]
+            masked_u = (u[0] + "***" + u[-1]) if len(u) > 1 else u + "***"
+            masked_target = f"{masked_u}@{parts[1]}"
+
+        return success_response({
+            "session_id": session_id,
+            "sent_to": masked_target,
+            "dev_hint": f"OTP sent to {target_email}" if not Config.DEBUG else f"Dev OTP: {otp}"
+        }, f"Password reset OTP sent to your verified email ({masked_target}).")
+
     if not is_valid_email(email):
         return error_response("Valid registered email is required.", 400)
 
     student = mongo.db.students.find_one({"email": email})
     if not student:
-        return error_response("No registered student found with this email address.", 404)
+        return error_response("No registered account found with this email address.", 404)
 
     if student.get("account_status") == "pending_activation":
         # E-mail the activation link instead of returning the secret activation token to
@@ -477,7 +566,7 @@ def student_reset_password():
     now_utc = datetime.now(timezone.utc)
     verification = mongo.db.otp_verifications.find_one({
         "session_id": session_id,
-        "purpose": "student_password_reset",
+        "purpose": {"$in": ["student_password_reset", "admin_password_reset"]},
         "is_verified": False,
         "expires_at": {"$gt": now_utc}
     })
@@ -496,9 +585,31 @@ def student_reset_password():
         return error_response("Invalid OTP.", 400)
 
     # OTP Valid: Update password
-    email = verification["target_email"]
     password_hash = hash_password(new_password)
 
+    if verification.get("purpose") == "admin_password_reset":
+        target_user_id = verification.get("target_user_id")
+        # password_change_fields also clears lockouts and revokes sessions using the old password
+        mongo.db.users.update_one(
+            {"_id": ObjectId(target_user_id)},
+            {"$set": password_change_fields(password_hash)}
+        )
+        mongo.db.otp_verifications.update_one(
+            {"_id": verification["_id"]},
+            {"$set": {"is_verified": True}}
+        )
+        log_audit_event(
+            actor=verification.get("login_email", "admin"),
+            actor_role="admin",
+            action="ADMIN_PASSWORD_RESET_SUCCESS",
+            target_type="user",
+            target_id=target_user_id,
+            ip_address=request.remote_addr or ""
+        )
+        return success_response(None, "Administrator password reset successfully. You can now log in.")
+
+    # Student password update
+    email = verification["target_email"]
     result = mongo.db.users.update_one(
         {"email": email, "role": "student"},
         {"$set": password_change_fields(password_hash)}

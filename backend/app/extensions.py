@@ -35,9 +35,9 @@ class Database:
             return
 
         client_kwargs = {
-            "serverSelectionTimeoutMS": 15000,
-            "connectTimeoutMS": 15000,
-            "socketTimeoutMS": 15000,
+            "serverSelectionTimeoutMS": 5000,
+            "connectTimeoutMS": 5000,
+            "socketTimeoutMS": 5000,
         }
         # Passing tlsCAFile silently forces TLS on, which made plain local MongoDB servers
         # unreachable. Only supply certifi's CA bundle (needed for Atlas on Windows) for TLS URIs.
