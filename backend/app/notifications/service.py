@@ -1,7 +1,9 @@
 import smtplib
+import requests
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from datetime import datetime, timezone
+from flask import current_app
 from app.config import Config
 from app.extensions import mongo
 
@@ -22,67 +24,179 @@ def create_in_app_notification(recipient_email: str, recipient_role: str, title:
 
 def send_email(to_email: str, subject: str, html_body: str, text_body: str = None) -> bool:
     """
-    Send an email using configured SMTP settings.
+    Send an email using configured Brevo API (preferred) or SMTP fallback.
     Logs success or failure to `email_logs` collection.
     Will not throw unhandled exception to prevent database transaction corruption.
     """
     now_utc = datetime.now(timezone.utc)
-    
-    # Check if SMTP is configured
-    if not Config.SMTP_HOST:
-        # Mock/development mode: log email and mark as mocked
+    to_email_clean = (to_email or "").strip()
+    if not to_email_clean:
+        return False
+
+    # 1. Check if testing / mock mode or .local domain
+    is_mock = getattr(mongo, "is_mock", False)
+    is_testing = False
+    try:
+        if current_app and current_app.config.get("TESTING"):
+            is_testing = True
+    except Exception:
+        pass
+
+    if is_mock or is_testing or to_email_clean.lower().endswith(".local"):
+        try:
+            mongo.db.email_logs.insert_one({
+                "recipient": to_email_clean,
+                "subject": subject,
+                "provider": "mock",
+                "status": "mocked",
+                "body_snippet": text_body[:200] if text_body else html_body[:200],
+                "timestamp": now_utc
+            })
+        except Exception:
+            pass
+        print(f"[MOCK EMAIL to {to_email_clean}] Subject: {subject}")
+        return True
+
+    # 2. Preferred: Brevo API v3
+    brevo_api_key = getattr(Config, "BREVO_API_KEY", "").strip()
+    if brevo_api_key:
+        try:
+            url = "https://api.brevo.com/v3/smtp/email"
+            headers = {
+                "accept": "application/json",
+                "api-key": brevo_api_key,
+                "content-type": "application/json"
+            }
+            sender_name = getattr(Config, "MAIL_FROM_NAME", None) or getattr(Config, "BREVO_SENDER_NAME", "GBH")
+            sender_email = getattr(Config, "MAIL_FROM", None) or getattr(Config, "BREVO_SENDER_EMAIL", "amsubbaraya2029@gmail.com")
+
+            payload = {
+                "sender": {
+                    "name": sender_name,
+                    "email": sender_email
+                },
+                "to": [
+                    {"email": to_email_clean}
+                ],
+                "subject": f"[GBH] {subject}",
+                "htmlContent": html_body
+            }
+            if text_body:
+                payload["textContent"] = text_body
+
+            resp = requests.post(url, headers=headers, json=payload, timeout=12)
+            if resp.status_code in (200, 201):
+                resp_data = resp.json() if resp.text else {}
+                message_id = resp_data.get("messageId")
+                try:
+                    mongo.db.email_logs.insert_one({
+                        "recipient": to_email_clean,
+                        "subject": subject,
+                        "provider": "brevo",
+                        "status": "sent",
+                        "message_id": message_id,
+                        "timestamp": now_utc
+                    })
+                except Exception:
+                    pass
+                print(f"[BREVO EMAIL SENT to {to_email_clean}] Subject: {subject}, messageId: {message_id}")
+                return True
+            else:
+                error_msg = f"HTTP {resp.status_code}: {resp.text}"
+                print(f"[BREVO ERROR to {to_email_clean}]: {error_msg}")
+                try:
+                    mongo.db.email_logs.insert_one({
+                        "recipient": to_email_clean,
+                        "subject": subject,
+                        "provider": "brevo",
+                        "status": "failed",
+                        "error_message": error_msg,
+                        "timestamp": now_utc
+                    })
+                except Exception:
+                    pass
+        except Exception as e:
+            error_msg = f"Brevo Exception: {str(e)}"
+            print(f"[BREVO EXCEPTION to {to_email_clean}]: {error_msg}")
+            try:
+                mongo.db.email_logs.insert_one({
+                    "recipient": to_email_clean,
+                    "subject": subject,
+                    "provider": "brevo",
+                    "status": "failed",
+                    "error_message": error_msg,
+                    "timestamp": now_utc
+                })
+            except Exception:
+                pass
+
+    # 3. SMTP Fallback if Brevo is not configured or failed
+    if Config.SMTP_HOST:
+        msg = MIMEMultipart("alternative")
+        msg["Subject"] = f"[GBH] {subject}"
+        msg["From"] = Config.SMTP_FROM
+        msg["To"] = to_email_clean
+
+        if text_body:
+            msg.attach(MIMEText(text_body, "plain"))
+        msg.attach(MIMEText(html_body, "html"))
+
+        try:
+            if Config.SMTP_USE_SSL:
+                server = smtplib.SMTP_SSL(Config.SMTP_HOST, Config.SMTP_PORT, timeout=10)
+            else:
+                server = smtplib.SMTP(Config.SMTP_HOST, Config.SMTP_PORT, timeout=10)
+                if Config.SMTP_USE_TLS:
+                    server.starttls()
+            
+            smtp_pass = Config.SMTP_PASSWORD.replace(" ", "").strip()
+            if Config.SMTP_USERNAME and smtp_pass:
+                server.login(Config.SMTP_USERNAME, smtp_pass)
+                
+            server.sendmail(Config.SMTP_FROM, [to_email_clean], msg.as_string())
+            server.quit()
+
+            try:
+                mongo.db.email_logs.insert_one({
+                    "recipient": to_email_clean,
+                    "subject": subject,
+                    "provider": "smtp",
+                    "status": "sent",
+                    "timestamp": now_utc
+                })
+            except Exception:
+                pass
+            return True
+        except Exception as e:
+            error_msg = str(e)
+            try:
+                mongo.db.email_logs.insert_one({
+                    "recipient": to_email_clean,
+                    "subject": subject,
+                    "provider": "smtp",
+                    "status": "failed",
+                    "error_message": error_msg,
+                    "timestamp": now_utc
+                })
+            except Exception:
+                pass
+            print(f"[SMTP SEND ERROR] Failed to send email to {to_email_clean}: {error_msg}")
+            return False
+
+    # 4. Neither Brevo nor SMTP configured
+    try:
         mongo.db.email_logs.insert_one({
-            "recipient": to_email,
+            "recipient": to_email_clean,
             "subject": subject,
+            "provider": "none",
             "status": "mocked",
             "body_snippet": text_body[:200] if text_body else html_body[:200],
             "timestamp": now_utc
         })
-        print(f"[MOCK EMAIL to {to_email}] Subject: {subject}")
-        return True
-
-    msg = MIMEMultipart("alternative")
-    msg["Subject"] = f"[GBH] {subject}"
-    msg["From"] = Config.SMTP_FROM
-    msg["To"] = to_email
-
-    if text_body:
-        msg.attach(MIMEText(text_body, "plain"))
-    msg.attach(MIMEText(html_body, "html"))
-
-    try:
-        if Config.SMTP_USE_SSL:
-            server = smtplib.SMTP_SSL(Config.SMTP_HOST, Config.SMTP_PORT, timeout=10)
-        else:
-            server = smtplib.SMTP(Config.SMTP_HOST, Config.SMTP_PORT, timeout=10)
-            if Config.SMTP_USE_TLS:
-                server.starttls()
-        
-        smtp_pass = Config.SMTP_PASSWORD.replace(" ", "").strip()
-        if Config.SMTP_USERNAME and smtp_pass:
-            server.login(Config.SMTP_USERNAME, smtp_pass)
-            
-        server.sendmail(Config.SMTP_FROM, [to_email], msg.as_string())
-        server.quit()
-
-        mongo.db.email_logs.insert_one({
-            "recipient": to_email,
-            "subject": subject,
-            "status": "sent",
-            "timestamp": now_utc
-        })
-        return True
-    except Exception as e:
-        error_msg = str(e)
-        mongo.db.email_logs.insert_one({
-            "recipient": to_email,
-            "subject": subject,
-            "status": "failed",
-            "error_message": error_msg,
-            "timestamp": now_utc
-        })
-        print(f"[SMTP SEND ERROR] Failed to send email to {to_email}: {error_msg}")
-        return False
+    except Exception:
+        pass
+    print(f"[UNCONFIGURED EMAIL to {to_email_clean}] Subject: {subject}")
+    return True
 
 def get_base_email_template(title: str, content_html: str) -> str:
     """Return standard responsive branded GBH email template."""

@@ -58,6 +58,22 @@ def decode_jwt_token(token: str) -> dict:
     """Decode and verify a signed JWT token."""
     return jwt.decode(token, Config.JWT_SECRET_KEY, algorithms=["HS256"], issuer="gbh-auth-server")
 
+def is_rate_limited(key: str, max_attempts: int, window_seconds: int) -> bool:
+    """Check if key has exceeded rate limits without incrementing."""
+    now = time.time()
+    cutoff = now - window_seconds
+    timestamps = _rate_limit_cache.get(key, [])
+    valid_timestamps = [t for t in timestamps if t > cutoff]
+    _rate_limit_cache[key] = valid_timestamps
+    return len(valid_timestamps) >= max_attempts
+
+def record_rate_limit_attempt(key: str):
+    """Record an attempt count for a key."""
+    now = time.time()
+    timestamps = _rate_limit_cache.get(key, [])
+    timestamps.append(now)
+    _rate_limit_cache[key] = timestamps
+
 def check_rate_limit(key: str, max_attempts: int, window_seconds: int) -> bool:
     """
     Check if an action is within rate limits.

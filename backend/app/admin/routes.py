@@ -207,3 +207,41 @@ def delete_user(user_id):
 
     return success_response(None, f"User account '{email}' permanently deleted.")
 
+@admin_bp.route("/email/test", methods=["POST"])
+@jwt_required
+@roles_required("admin")
+def send_test_email():
+    """Send a test email via the active email provider (Brevo/SMTP)."""
+    data = request.get_json(silent=True) or {}
+    recipient = (data.get("recipient") or g.current_user["email"]).strip()
+    subject = data.get("subject", "GBH Mail System Verification")
+    
+    html_content = f"""
+    <p>Hello,</p>
+    <p>This is a verification email from <strong>GBH Hostel Mess Management System</strong>.</p>
+    <p><strong>Provider:</strong> Brevo Transactional Mail API</p>
+    <p><strong>Recipient:</strong> {recipient}</p>
+    <p><strong>Sent At:</strong> {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}</p>
+    <p>If you are reading this email, Brevo Mail integration is working end-to-end!</p>
+    """
+    
+    from app.notifications.service import send_email, get_base_email_template
+    success = send_email(recipient, subject, get_base_email_template("Mail Verification", html_content))
+    if success:
+        return success_response({"recipient": recipient}, f"Test email successfully dispatched to {recipient} via Brevo.")
+    return error_response("Failed to dispatch test email. Check server email logs for details.", 500)
+
+@admin_bp.route("/email/logs", methods=["GET"])
+@jwt_required
+@roles_required("admin")
+def get_email_logs():
+    """Get recent email delivery logs."""
+    limit = min(int(request.args.get("limit", 20)), 100)
+    logs = list(mongo.db.email_logs.find({}).sort("timestamp", -1).limit(limit))
+    for l in logs:
+        l["_id"] = str(l["_id"])
+        if "timestamp" in l and isinstance(l["timestamp"], datetime):
+            l["timestamp"] = l["timestamp"].isoformat()
+    return success_response({"logs": logs})
+
+

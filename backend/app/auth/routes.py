@@ -6,7 +6,7 @@ from app.config import Config
 from app.common.response import success_response, error_response
 from app.common.security import (
     hash_password, verify_password, generate_otp, hash_otp, verify_otp_hash,
-    generate_jwt_token, check_rate_limit, reset_rate_limit
+    generate_jwt_token, check_rate_limit, reset_rate_limit, is_rate_limited, record_rate_limit_attempt
 )
 from app.common.auth_middleware import jwt_required, get_current_active_room_info
 from app.common.validators import is_valid_email
@@ -46,20 +46,25 @@ def login():
 
     ip = request.remote_addr or "unknown"
     rate_key = f"login:{ip}:{email}"
-    if not check_rate_limit(rate_key, Config.LOGIN_MAX_ATTEMPTS, Config.LOGIN_LOCKOUT_MINUTES * 60):
+    if is_rate_limited(rate_key, Config.LOGIN_MAX_ATTEMPTS, Config.LOGIN_LOCKOUT_MINUTES * 60):
         return error_response("Too many failed login attempts. Please try again after 15 minutes.", 429)
 
     user = mongo.db.users.find_one({"email": email})
     if not user:
+        record_rate_limit_attempt(rate_key)
         return error_response("Invalid email or password.", 401)
 
     now_utc = datetime.now(timezone.utc)
     # Check if locked out
     lockout = user.get("lockout_until")
-    if lockout and lockout > now_utc:
-        return error_response("Account temporarily locked due to excessive failed attempts. Please try later.", 403)
+    if lockout:
+        if lockout.tzinfo is None:
+            lockout = lockout.replace(tzinfo=timezone.utc)
+        if lockout > now_utc:
+            return error_response("Account temporarily locked due to excessive failed attempts. Please try later.", 403)
 
     if not verify_password(user.get("password_hash", ""), password):
+        record_rate_limit_attempt(rate_key)
         # Increment failed attempts
         failed = user.get("failed_login_attempts", 0) + 1
         update_data = {"failed_login_attempts": failed}

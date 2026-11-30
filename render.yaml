@@ -1,0 +1,50 @@
+services:
+  # Backend Flask API Web Service
+  - type: web
+    name: gbh-backend
+    env: python
+    rootDir: backend
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn run:app
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.0
+      - key: DEBUG
+        value: "false"
+      - key: TIMEZONE
+        value: Asia/Kolkata
+      - key: CORS_ORIGIN
+        value: "*"
+      - key: MAIL_FROM
+        value: amsubbaraya2029@gmail.com
+      - key: MAIL_FROM_NAME
+        value: GBH
+      - key: MONGO_URI
+        sync: false
+      - key: MONGO_DB_NAME
+        value: gbh_db
+      - key: SECRET_KEY
+        generateValue: true
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: BREVO_API_KEY
+        sync: false
+
+  # Frontend React SPA Static Site
+  - type: web
+    name: gbh-frontend
+    env: static
+    rootDir: frontend
+    buildCommand: npm install && npm run build
+    staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_API_URL
+        fromService:
+          type: web
+          name: gbh-backend
+          property: host
