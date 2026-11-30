@@ -88,3 +88,15 @@ def test_api_bill_split_and_my_bill(client, admin_token, active_rep_token):
     assert res_pdf.status_code == 200
     assert res_pdf.headers["Content-Type"] == "application/pdf"
     assert res_pdf.data.startswith(b"%PDF")
+
+def test_api_available_bill_periods(client, admin_token):
+    res = client.get(
+        "/api/v1/bills/periods",
+        headers={"Authorization": f"Bearer {admin_token}"}
+    )
+    assert res.status_code == 200
+    data = res.get_json()["data"]
+    assert "periods" in data
+    assert "active_period" in data
+    assert isinstance(data["periods"], list)
+    assert len(data["periods"]) > 0

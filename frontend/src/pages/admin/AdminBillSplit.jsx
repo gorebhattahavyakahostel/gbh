@@ -4,14 +4,33 @@ import {
   Filter, Utensils, Users, Home, Calculator, FileSpreadsheet, ArrowUpDown 
 } from 'lucide-react';
 import api from '../../api/client';
+import { formatMonthYear } from '../../utils/dateFormat';
 
 export default function AdminBillSplit() {
   const [period, setPeriod] = useState('2026-11');
+  const [availablePeriods, setAvailablePeriods] = useState(['2026-11']);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [downloading, setDownloading] = useState(false);
+
+  useEffect(() => {
+    const fetchPeriods = async () => {
+      try {
+        const res = await api.get('/bills/periods');
+        if (res.data.success && res.data.data.periods?.length > 0) {
+          setAvailablePeriods(res.data.data.periods);
+          if (res.data.data.active_period) {
+            setPeriod(res.data.data.active_period);
+          }
+        }
+      } catch (e) {
+        // keep fallback
+      }
+    };
+    fetchPeriods();
+  }, []);
 
   const fetchSplit = async (targetPeriod) => {
     setLoading(true);
@@ -80,11 +99,13 @@ export default function AdminBillSplit() {
             <select
               value={period}
               onChange={(e) => setPeriod(e.target.value)}
-              className="bg-transparent text-xs font-semibold text-slate-900 dark:text-white focus:outline-none"
+              className="bg-transparent text-xs font-semibold text-slate-900 dark:text-white focus:outline-none cursor-pointer"
             >
-              <option value="2026-11">November 2026 (Active)</option>
-              <option value="2026-10">October 2026</option>
-              <option value="2026-09">September 2026</option>
+              {availablePeriods.map((p) => (
+                <option key={p} value={p}>
+                  {formatMonthYear(p)} {p === '2026-11' ? '(Active)' : ''}
+                </option>
+              ))}
             </select>
           </div>
 

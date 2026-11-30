@@ -1,57 +1,64 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
-  Send, X, Calendar, CheckCircle2, AlertCircle, Loader2, FileText, Mail, ShieldCheck
+  Send, X, Calendar, CheckCircle2, AlertCircle, Loader2, FileText, Mail, ShieldCheck, Database
 } from 'lucide-react';
 import api from '../api/client';
 import { formatMonthYear } from '../utils/dateFormat';
 
 export default function SendExpensesModal({ isOpen, onClose, onSent, isLocked }) {
-  // Compute default current month period YYYY-MM
-  const currentPeriod = useMemo(() => {
-    const now = new Date();
-    const y = now.getFullYear();
-    const m = String(now.getMonth() + 1).padStart(2, '0');
-    return `${y}-${m}`;
-  }, []);
-
-  const [selectedPeriod, setSelectedPeriod] = useState(currentPeriod);
+  const [dbPeriods, setDbPeriods] = useState([]);
+  const [activePeriod, setActivePeriod] = useState('');
+  const [selectedPeriod, setSelectedPeriod] = useState('');
+  const [loadingPeriods, setLoadingPeriods] = useState(false);
   const [isSending, setIsSending] = useState(false);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 
-  // Generate month options (past 12 months + next month)
-  const monthOptions = useMemo(() => {
-    const list = [];
-    const now = new Date();
-    // 1 month ahead to 12 months back
-    for (let i = 1; i >= -12; i--) {
-      const d = new Date(now.getFullYear(), now.getMonth() + i, 1);
-      const y = d.getFullYear();
-      const m = String(d.getMonth() + 1).padStart(2, '0');
-      const val = `${y}-${m}`;
-      const isCur = val === currentPeriod;
-      list.push({
-        value: val,
-        formatted: `${m}/${y}`,
-        label: `${m}/${y}${isCur ? ' (Current Month)' : ''}`,
-        isCurrent: isCur
-      });
-    }
-    return list;
-  }, [currentPeriod]);
-
+  // Fetch distinct billing periods from recorded expenses in the database
   useEffect(() => {
-    if (isOpen) {
-      setSelectedPeriod(currentPeriod);
-      setError('');
-      setSuccessMsg('');
-      setIsSending(false);
-    }
-  }, [isOpen, currentPeriod]);
+    if (!isOpen) return;
+
+    setError('');
+    setSuccessMsg('');
+    setIsSending(false);
+    setLoadingPeriods(true);
+
+    const fetchPeriods = async () => {
+      try {
+        const res = await api.get('/bills/periods');
+        if (res.data.success) {
+          const periods = res.data.data.periods || [];
+          const actPeriod = res.data.data.active_period || '';
+          setDbPeriods(periods);
+          setActivePeriod(actPeriod);
+
+          // Default selection: active/current month if in database, otherwise the latest recorded expense period
+          if (actPeriod && periods.includes(actPeriod)) {
+            setSelectedPeriod(actPeriod);
+          } else if (periods.length > 0) {
+            setSelectedPeriod(periods[0]);
+          } else {
+            setSelectedPeriod(actPeriod || '2026-11');
+          }
+        }
+      } catch (err) {
+        setError('Failed to load expense billing periods from database.');
+      } finally {
+        setLoadingPeriods(false);
+      }
+    };
+
+    fetchPeriods();
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
   const handleSend = async () => {
+    if (!selectedPeriod) {
+      setError('Please select a billing month with recorded expenses.');
+      return;
+    }
+
     setError('');
     setSuccessMsg('');
     setIsSending(true);
@@ -120,31 +127,46 @@ export default function SendExpensesModal({ isOpen, onClose, onSent, isLocked })
           )}
 
           <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-            Choose the month whose itemized expenses and personalized PDF bills will be calculated and emailed to each registered hostel student.
+            Choose the month from the recorded expenses in the database to calculate verified student bill splits and email detailed statements with PDF bills.
           </p>
 
           {/* Month / Billing Period Select Tag */}
           <div className="space-y-1.5">
             <label htmlFor="billing-period-select" className="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
-              Select Month / Billing Period
+              Select Month (Recorded Expenses)
             </label>
-            <div className="relative">
-              <select
-                id="billing-period-select"
-                value={selectedPeriod}
-                onChange={(e) => setSelectedPeriod(e.target.value)}
-                disabled={isSending}
-                className="w-full pl-3.5 pr-8 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition-colors cursor-pointer disabled:opacity-60"
-              >
-                {monthOptions.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <p className="text-[11px] text-slate-400 mt-1">
-              Default is automatically set to the current month ({formatMonthYear(currentPeriod)}).
+            
+            {loadingPeriods ? (
+              <div className="py-2.5 px-3.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-500 flex items-center gap-2">
+                <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
+                <span>Loading expense split periods from database...</span>
+              </div>
+            ) : dbPeriods.length === 0 ? (
+              <div className="p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-xl text-xs text-amber-700 dark:text-amber-300 flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>No recorded expenses found in database.</span>
+              </div>
+            ) : (
+              <div className="relative">
+                <select
+                  id="billing-period-select"
+                  value={selectedPeriod}
+                  onChange={(e) => setSelectedPeriod(e.target.value)}
+                  disabled={isSending}
+                  className="w-full pl-3.5 pr-8 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  {dbPeriods.map((p) => (
+                    <option key={p} value={p}>
+                      {formatMonthYear(p)} {p === activePeriod ? '(Current Month)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <p className="text-[11px] text-slate-400 mt-1 flex items-center gap-1">
+              <Database className="w-3 h-3" />
+              <span>Loaded directly from expense split records in the database. Default is set to current month ({formatMonthYear(activePeriod || '2026-11')}).</span>
             </p>
           </div>
 
@@ -155,7 +177,7 @@ export default function SendExpensesModal({ isOpen, onClose, onSent, isLocked })
                 <Calendar className="w-3.5 h-3.5 text-blue-600" /> Target Period:
               </span>
               <span className="font-bold text-blue-700 dark:text-blue-300 text-sm">
-                {formatMonthYear(selectedPeriod)}
+                {formatMonthYear(selectedPeriod) || '—'}
               </span>
             </div>
 
@@ -196,7 +218,7 @@ export default function SendExpensesModal({ isOpen, onClose, onSent, isLocked })
           <button
             type="button"
             onClick={handleSend}
-            disabled={isSending}
+            disabled={isSending || loadingPeriods || dbPeriods.length === 0}
             className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-md transition-all cursor-pointer disabled:opacity-50"
           >
             {isSending ? (

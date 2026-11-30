@@ -22,6 +22,11 @@ def app():
     
     with flask_app.app_context():
         seed_database()
+        mongo.db.settings.update_one(
+            {"key": "system_config"},
+            {"$set": {"reductions_locked": False}},
+            upsert=True
+        )
         yield flask_app
 
 @pytest.fixture

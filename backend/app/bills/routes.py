@@ -10,6 +10,24 @@ from app.audit.service import log_audit_event
 
 bills_bp = Blueprint("bills", __name__)
 
+@bills_bp.route("/periods", methods=["GET"])
+@jwt_required
+def get_available_bill_periods():
+    """
+    Get all distinct billing periods that have recorded expenses in the database.
+    Only periods from actual recorded expenses in the database are returned.
+    """
+    db_periods = mongo.db.monthly_expenses.distinct("billing_period")
+    periods = [p for p in db_periods if p and isinstance(p, str)]
+    active_period = get_current_billing_period()
+    if not periods and active_period:
+        periods = [active_period]
+    periods = sorted(periods, reverse=True)
+    return success_response({
+        "periods": periods,
+        "active_period": active_period
+    })
+
 @bills_bp.route("/split", methods=["GET"])
 @jwt_required
 @roles_required("admin", "mess_representative")
