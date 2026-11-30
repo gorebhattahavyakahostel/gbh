@@ -4,9 +4,13 @@ import {
   CheckCircle2, Download, HelpCircle, Utensils, Users, Home, ArrowRight 
 } from 'lucide-react';
 import api from '../../api/client';
+import useBillingPeriods from '../../hooks/useBillingPeriods';
+import { formatMonthYear } from '../../utils/dateFormat';
 
 export default function MyBill() {
-  const [period, setPeriod] = useState('2026-11');
+  // Months come from the server (the list was hard-coded to Sep-Nov 2026)
+  const { periods, activePeriod, loaded } = useBillingPeriods();
+  const [period, setPeriod] = useState('');
   const [billData, setBillData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -41,6 +45,11 @@ export default function MyBill() {
   };
 
   useEffect(() => {
+    if (loaded && !period) setPeriod(activePeriod);
+  }, [loaded]);
+
+  useEffect(() => {
+    if (!period) return;
     fetchMyBill(period);
     fetchLockStatus();
   }, [period]);
@@ -70,9 +79,11 @@ export default function MyBill() {
             onChange={(e) => setPeriod(e.target.value)}
             className="px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
           >
-            <option value="2026-11">November 2026 (Active)</option>
-            <option value="2026-10">October 2026</option>
-            <option value="2026-09">September 2026</option>
+            {periods.map((p) => (
+              <option key={p} value={p}>
+                {formatMonthYear(p)}{p === activePeriod ? ' (Active)' : ''}
+              </option>
+            ))}
           </select>
         </div>
       </div>

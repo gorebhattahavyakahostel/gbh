@@ -423,6 +423,11 @@ def admin_modify_reduction(request_id):
     if from_d >= to_d:
         return error_response("From Date must be strictly earlier than To Date.", 400)
 
+    # The days are billed in the reduction's own month, so the new dates must stay inside it
+    period = req_doc.get("billing_period")
+    if period and (not is_date_in_period(from_d, period) or not is_date_in_period(to_d, period)):
+        return error_response(f"Modified dates must stay within the reduction's billing month ({period}).", 400)
+
     proposed_days = calculate_in_between_days(from_d, to_d)
     min_days = get_min_reduction_days()
     if proposed_days < min_days:
@@ -495,12 +500,12 @@ def admin_modify_reduction(request_id):
             proposed_modification=proposed_mod
         )
         email_body = f"""
-        <p>Dear {req_doc.get('student_name', 'Student')},</p>
+        <p>Dear {esc(req_doc.get('student_name', 'Student'))},</p>
         <p>The Hostel Administrator has proposed a modification to your mess reduction:</p>
         <ul>
-          <li><strong>Current:</strong> {req_doc.get('from_date')} to {req_doc.get('to_date')} ({req_doc.get('total_days')} days)</li>
-          <li><strong>Proposed:</strong> {from_date_str} to {to_date_str} ({proposed_days} days)</li>
-          <li><strong>Reason:</strong> {remarks}</li>
+          <li><strong>Current:</strong> {esc(req_doc.get('from_date'))} to {esc(req_doc.get('to_date'))} ({req_doc.get('total_days')} days)</li>
+          <li><strong>Proposed:</strong> {esc(from_date_str)} to {esc(to_date_str)} ({proposed_days} days)</li>
+          <li><strong>Reason:</strong> {esc(remarks)}</li>
         </ul>
         <p>Please log in to your GBH student portal to <strong>Approve</strong> or <strong>Reject</strong> this modification.</p>
         """
@@ -528,8 +533,10 @@ def student_modification_response(request_id):
         return error_response("Reduction request not found.", 404)
 
     user = g.current_user
-    if user["role"] == "student" and user.get("student_id") != req_doc.get("student_id"):
-        return error_response("Unauthorized to respond to another student's reduction.", 403)
+    # Only the student can accept or decline: an Admin could previously "approve" their own
+    # proposal on the student's behalf, defeating the consent step.
+    if user["role"] != "student" or user.get("student_id") != req_doc.get("student_id"):
+        return error_response("Only the student who applied can respond to a modification request.", 403)
 
     if req_doc.get("modification_status") != "pending_student_approval":
         return error_response("No pending modification request found on this reduction.", 400)

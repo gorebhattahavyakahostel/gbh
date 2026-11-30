@@ -427,3 +427,117 @@ def test_tls_options_only_for_tls_connection_strings():
     assert not _uses_tls("mongodb://localhost:27017/gbh_db")
     assert _uses_tls("mongodb+srv://user:pass@cluster0.example.mongodb.net/gbh_db")
     assert _uses_tls("mongodb://db.example.com:27017/gbh_db?tls=true")
+
+
+# ================================================================ second review (merged features)
+
+def _expense_doc(period, category, amount, description="Test expense", room=206):
+    from app.common.decimal_util import to_decimal128
+    return {
+        "room_number": room, "billing_period": period, "expense_date": f"{period}-05",
+        "category": category, "description": description, "amount": to_decimal128(amount),
+        "history": [], "created_by": "admin@gbh.local",
+    }
+
+
+def test_bill_sheet_pdf_is_not_available_to_students(client):
+    aarav = token_for(client, *AARAV)
+    admin = token_for(client, *ADMIN)
+    assert client.get("/api/v1/bills/export.pdf", headers=auth(aarav)).status_code == 403
+    assert client.get("/api/v1/bills/export.pdf", headers=auth(admin)).status_code == 200
+
+
+def test_bill_endpoints_reject_a_malformed_period(client):
+    admin = token_for(client, *ADMIN)
+    assert client.get("/api/v1/bills/split?period=abc", headers=auth(admin)).status_code == 400
+    assert client.get("/api/v1/bills/export.pdf?period=2026-13", headers=auth(admin)).status_code == 400
+
+
+def test_mess_bill_rounds_half_rupees_up():
+    from app.bills.service import calculate_monthly_bill_split
+    student_count = mongo.db.students.count_documents({"account_status": {"$ne": "inactive"}})
+    # A common cost giving every student exactly Rs X.50 (Python's round() rounded 2.50 down to 2)
+    mongo.db.monthly_expenses.insert_one(_expense_doc("2030-01", "Electricity", f"{2.5 * student_count:.2f}"))
+    split = calculate_monthly_bill_split("2030-01")
+    assert split["students"] and all(s["mess_bill"] == 3 for s in split["students"])
+
+
+def test_new_student_rent_defaults_to_the_room_rent(client):
+    admin = token_for(client, *ADMIN)
+    for room, email, mobile, expected in ((301, "rent301@gbh.local", "9876500031", 2000), (102, "rent102@gbh.local", "9876500032", 1200)):
+        res = client.post("/api/v1/students", headers=auth(admin), json={
+            "name": "Rent Check", "email": email, "mobile": mobile, "hostel_room_number": room,
+        })
+        assert res.status_code == 201
+        assert float(str(mongo.db.students.find_one({"email": email})["monthly_rent"])) == expected
+
+
+def test_room_residents_and_details_are_staff_only_and_hide_tokens(client):
+    aarav = token_for(client, *AARAV)
+    admin = token_for(client, *ADMIN)
+    create_pending_student(client, admin, "pending206@gbh.local", "9876500033", room=206)
+    for path in ("/api/v1/rooms/206/residents", "/api/v1/rooms/206/details"):
+        assert client.get(path, headers=auth(aarav)).status_code == 403
+    residents = client.get("/api/v1/rooms/206/residents", headers=auth(admin)).get_json()["data"]
+    assert any(r["email"] == "pending206@gbh.local" for r in residents)
+    assert all("activation_token" not in r for r in residents)
+
+
+def test_purge_otp_is_email_only_and_bound_to_the_requesting_admin(client):
+    admin = token_for(client, *ADMIN)
+    session_id = client.post("/api/v1/admin/storage/purge-otp", headers=auth(admin)).get_json()["data"]["session_id"]
+    feed = client.get("/api/v1/notifications", headers=auth(admin)).get_json()["data"]
+    assert not any("OTP" in n["title"] or "OTP" in n["message"] for n in feed)
+
+    plant_otp(session_id, "246810")
+    mongo.db.otp_verifications.update_one({"session_id": session_id}, {"$set": {"admin_email": "someone@gbh.admin"}})
+    payload = {"session_id": session_id, "otp": "246810"}
+    assert client.post("/api/v1/admin/storage/schedule-purge", headers=auth(admin), json=payload).status_code == 400
+    mongo.db.otp_verifications.update_one({"session_id": session_id}, {"$set": {"admin_email": ADMIN[0]}})
+    assert client.post("/api/v1/admin/storage/schedule-purge", headers=auth(admin), json=payload).status_code == 200
+
+
+def test_feedback_records_room_and_mobile_and_search_is_literal(client):
+    aarav = token_for(client, *AARAV)
+    admin = token_for(client, *ADMIN)
+    res = client.post("/api/v1/feedback", headers=auth(aarav), json={"subject": "Water (cooler)", "message": "Broken"})
+    assert res.status_code == 200
+    report = mongo.db.feedback_reports.find_one({"email": AARAV[0]})
+    assert report["room_number"] == 206 and report["phone"] == "9812345671"
+    assert client.get("/api/v1/feedback/admin?search=(", headers=auth(admin)).status_code == 200
+
+
+def test_only_the_student_can_accept_a_modification_inside_the_month(client):
+    aarav = token_for(client, *AARAV)
+    admin = token_for(client, *ADMIN)
+    period = get_current_billing_period()
+    year, month = (int(p) for p in period.split("-"))
+    next_period = f"{year + 1}-01" if month == 12 else f"{year}-{month + 1:02d}"
+    request_id = client.post("/api/v1/reductions/apply", headers=auth(aarav), json={
+        "from_date": f"{period}-10", "to_date": f"{period}-15", "reason": "Symposium",
+    }).get_json()["data"]["request_id"]
+
+    outside = {"from_date": f"{period}-20", "to_date": f"{next_period}-05", "remarks": "Shift"}
+    assert client.put(f"/api/v1/reductions/{request_id}/admin-modify", headers=auth(admin), json=outside).status_code == 400
+
+    inside = {"from_date": f"{period}-16", "to_date": f"{period}-21", "remarks": "Shift"}
+    assert client.put(f"/api/v1/reductions/{request_id}/admin-modify", headers=auth(admin), json=inside).status_code == 200
+    response = {"action": "approve"}
+    assert client.post(f"/api/v1/reductions/{request_id}/modification-response", headers=auth(admin), json=response).status_code == 403
+    assert client.post(f"/api/v1/reductions/{request_id}/modification-response", headers=auth(aarav), json=response).status_code == 200
+
+
+def test_storage_exports_keep_user_text_inert(client):
+    import io
+    import openpyxl
+    admin = token_for(client, *ADMIN)
+    mongo.db.monthly_expenses.insert_one(_expense_doc(get_current_billing_period(), "Other", "10.00", description='=HYPERLINK("http://x","y")'))
+    mongo.db.monthly_expenses.insert_one(_expense_doc(get_current_billing_period(), "Other", "10.00", description="Oil x<y"))
+
+    assert client.get("/api/v1/admin/storage/export.pdf", headers=auth(admin)).status_code == 200
+    res = client.get("/api/v1/admin/storage/export.xlsx", headers=auth(admin))
+    assert res.status_code == 200
+    workbook = openpyxl.load_workbook(io.BytesIO(res.data))
+    cells = [c for ws in workbook.worksheets for row in ws.iter_rows() for c in row
+             if isinstance(c.value, str) and c.value.startswith("=HYPERLINK")]
+    assert cells and all(c.data_type == "s" for c in cells)

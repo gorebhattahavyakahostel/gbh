@@ -38,8 +38,12 @@ def list_rooms():
 
     return success_response(rooms)
 
+# Fields that must never leave the server with a student record
+STUDENT_SECRET_FIELDS = {"activation_token": 0, "activation_token_expires": 0}
+
 @rooms_bp.route("/<int:room_number>/details", methods=["GET"])
 @jwt_required
+@roles_required("admin", "mess_representative")
 def get_room_details(room_number):
     """
     Get room details, all residing students, and automatic bill calculation
@@ -56,7 +60,7 @@ def get_room_details(room_number):
     # Fetch all students living in this room
     residents = list(mongo.db.students.find({
         "hostel_room_number": {"$in": [room_number, str(room_number)]}
-    }).sort("name", 1))
+    }, STUDENT_SECRET_FIELDS).sort("name", 1))
 
     # Calculate overall monthly bill split for the period
     bill_split = calculate_monthly_bill_split(period)
@@ -345,12 +349,17 @@ def add_room():
 
 @rooms_bp.route("/<int:room_number>/residents", methods=["GET"])
 @jwt_required
+@roles_required("admin", "mess_representative")
 def get_room_residents(room_number):
-    """Fetch all students residing in a specific hostel room."""
+    """
+    Fetch all students residing in a specific hostel room (Admin / Mess Rep only).
+    Any logged-in student could previously read every room's residents, including the
+    secret activation tokens of students who had not activated yet.
+    """
     residents = list(mongo.db.students.find({
         "hostel_room_number": {"$in": [room_number, str(room_number)]},
         "account_status": {"$ne": "inactive"}
-    }, {"password_hash": 0}).sort("name", 1))
+    }, STUDENT_SECRET_FIELDS).sort("name", 1))
 
     for r in residents:
         r["_id"] = str(r["_id"])

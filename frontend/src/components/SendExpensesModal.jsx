@@ -4,6 +4,7 @@ import {
 } from 'lucide-react';
 import api from '../api/client';
 import { formatMonthYear } from '../utils/dateFormat';
+import { currentMonthISO } from '../utils/date';
 
 export default function SendExpensesModal({ isOpen, onClose, onSent, isLocked }) {
   const [dbPeriods, setDbPeriods] = useState([]);
@@ -41,7 +42,7 @@ export default function SendExpensesModal({ isOpen, onClose, onSent, isLocked })
           } else if (periods.length > 0) {
             setSelectedPeriod(periods[0]);
           } else {
-            setSelectedPeriod(actPeriod || '2026-11');
+            setSelectedPeriod(actPeriod || currentMonthISO());
           }
         }
       } catch (err) {
