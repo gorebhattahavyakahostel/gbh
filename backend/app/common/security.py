@@ -1,3 +1,4 @@
+import re
 import secrets
 import hashlib
 import time
@@ -7,6 +8,39 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 import bcrypt
 from app.config import Config
+
+has_upper_re = re.compile(r"[A-Z]")
+has_lower_re = re.compile(r"[a-z]")
+has_digit_re = re.compile(r"[0-9]")
+has_special_re = re.compile(r"[^A-Za-z0-9\s]")
+
+
+def validate_strong_password(password: str):
+    """
+    Enforce strong password rules consistently across Admin, Mess Room Users, and Students:
+    1. Minimum 6 characters.
+    2. At least one uppercase letter (A-Z).
+    3. At least one lowercase letter (a-z).
+    4. At least one number (0-9).
+    5. At least one special character (@, #, $, %, &, !, etc.).
+    Returns (is_valid, failed_reasons, summary_message).
+    """
+    pwd = password or ""
+    errors = []
+    if len(pwd) < 6:
+        errors.append("Minimum 6 characters required.")
+    if not has_upper_re.search(pwd):
+        errors.append("At least one uppercase letter (A-Z) is required.")
+    if not has_lower_re.search(pwd):
+        errors.append("At least one lowercase letter (a-z) is required.")
+    if not has_digit_re.search(pwd):
+        errors.append("At least one number (0-9) is required.")
+    if not has_special_re.search(pwd):
+        errors.append("At least one special character (@, #, $, %, &, !, etc.) is required.")
+
+    if errors:
+        return False, errors, "Password does not meet security requirements: " + " ".join(errors)
+    return True, [], ""
 
 hasher = PasswordHasher()
 

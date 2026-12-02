@@ -9,65 +9,67 @@ from app.common.decimal_util import to_decimal
 from app.audit.service import log_audit_event
 from app.notifications.service import create_in_app_notification
 from app.rotations.service import current_cycle_query, latest_cycle_rotation
+from app.rotations.session_service import (
+    ALL_ROOM_NUMBERS,
+    activate_mess_session,
+    build_rotation_calendar,
+    enrich_session,
+    ensure_active_session_exists,
+    get_current_active_session,
+    get_next_room_in_sequence,
+    get_rotation_config,
+    process_pending_monthly_rotation,
+    switch_active_room,
+)
 
 rotations_bp = Blueprint("rotations", __name__)
 
 def _switch_active_room(new_room, now_utc, session=None):
     """Make `new_room` the single active mess room and its representative the only active mess login."""
-    mongo.db.rooms.update_many(
-        {"is_current_active": True, "room_number": {"$ne": new_room}},
-        {"$set": {"is_current_active": False, "status": "inactive", "deactivation_date": now_utc, "updated_at": now_utc}},
-        session=session
-    )
-    mongo.db.rooms.update_one(
-        {"room_number": new_room},
-        {"$set": {
-            "is_current_active": True,
-            "status": "active",
-            "activation_date": now_utc,
-            "deactivation_date": None,
-            "updated_at": now_utc
-        }},
-        session=session
-    )
-    # Deactivate all other mess representative accounts in users collection, activate new room
-    mongo.db.users.update_many(
-        {"role": "mess_representative", "assigned_room": {"$ne": new_room}},
-        {"$set": {"is_active": False, "updated_at": now_utc}},
-        session=session
-    )
-    mongo.db.users.update_one(
-        {"role": "mess_representative", "assigned_room": new_room},
-        {"$set": {"is_active": True, "updated_at": now_utc}},
-        session=session
-    )
+    switch_active_room(new_room, now_utc, session=session)
 
 @rotations_bp.route("/current-status", methods=["GET"])
 @jwt_required
 @roles_required("admin", "mess_representative")
 def get_rotation_status():
     """
-    Get active room, the active room's current rotation cycle, and handover history.
-    Students are excluded: handover records carry room-level financial totals.
+    Get active room, active session, rotation sequence, calendar cards,
+    current rotation cycle, and handover history.
     """
-    active_room = get_current_active_room_info()
-    current_period = get_current_billing_period()
+    # Automatically trigger any pending calendar-month rotation if a new month has started
+    process_pending_monthly_rotation()
 
-    # Only the active room's current cycle drives the workflow. Using the newest rotation in
-    # the whole system dead-ended the UI after the first approved/rejected handover.
+    active_room = get_current_active_room_info()
+    active_sess = ensure_active_session_exists()
+    current_period = get_current_billing_period()
+    cfg = get_rotation_config()
+    cur_room_no = active_room.get("room_number") if active_room else (active_sess.get("room_number") if active_sess else None)
+    next_room = get_next_room_in_sequence(cur_room_no, cfg)
+
     latest_rotation = latest_cycle_rotation(active_room)
     latest_handover = None
     if latest_rotation:
         latest_handover = mongo.db.handover_records.find_one({"rotation_id": latest_rotation["_id"]})
 
     history = list(mongo.db.handover_records.find().sort("created_at", -1).limit(20))
+    sessions_recent = [
+        enrich_session(s) for s in mongo.db.mess_sessions.find().sort("started_at", -1).limit(20)
+    ]
 
     return success_response({
-        "current_active_room": active_room.get("room_number") if active_room else None,
+        "current_active_room": cur_room_no,
         "active_billing_period": current_period,
+        "active_session": enrich_session(active_sess) if active_sess else None,
+        "next_scheduled_room": next_room,
+        "rotation_sequence": cfg["rotation_sequence"],
+        "auto_rotation_enabled": cfg["auto_rotation_enabled"],
+        "rotation_wrap_around": cfg["rotation_wrap_around"],
+        "rotation_alert": cfg.get("rotation_alert"),
+        "sessions_calendar": build_rotation_calendar(active_sess, cfg),
         "latest_rotation": latest_rotation,
         "latest_handover": latest_handover,
-        "history": history
+        "history": history,
+        "sessions": sessions_recent,
     })
 
 @rotations_bp.route("/propose", methods=["POST"])
@@ -193,7 +195,11 @@ def submit_handover():
     approved_days = sum(r.get("total_days", 0) for r in approved_red_docs)
     pending_red = mongo.db.reductions.count_documents({"billing_period": current_period, "status": "pending"})
 
-    expense_docs = list(mongo.db.monthly_expenses.find({"billing_period": current_period, "room_number": current_room_no}))
+    active_sess = get_current_active_session()
+    if active_sess:
+        expense_docs = list(mongo.db.monthly_expenses.find({"session_id": active_sess["session_id"]}))
+    else:
+        expense_docs = list(mongo.db.monthly_expenses.find({"billing_period": current_period, "room_number": current_room_no}))
     total_exp_entries = len(expense_docs)
     total_exp_amount = sum((to_decimal(e.get("amount")) for e in expense_docs), Decimal("0.00"))
     bills_count = sum(1 for e in expense_docs if e.get("attachment"))
@@ -320,43 +326,40 @@ def decide_handover(handover_id):
     rotation_doc = mongo.db.mess_rotations.find_one({"_id": rotation_id})
     new_period = (rotation_doc.get("new_billing_period") if rotation_doc else None) or handover.get("billing_period") or get_current_billing_period()
 
-    def apply_activation(session):
-        # 1. Switch the active room and mess representative access
-        _switch_active_room(new_room, now_utc, session)
-
-        # 2. Update rotation and handover status
+    def on_handover_session_tx(session, new_sess_doc, closed_sessions):
         mongo.db.handover_records.update_one(
             {"_id": obj_id},
-            {"$set": {"status": "approved", "reviewed_by": admin_email, "reviewed_at": now_utc, "admin_remarks": admin_remarks}},
+            {"$set": {
+                "status": "approved",
+                "reviewed_by": admin_email,
+                "reviewed_at": now_utc,
+                "admin_remarks": admin_remarks,
+                "new_session_id": new_sess_doc["session_id"],
+            }},
             session=session
         )
         mongo.db.mess_rotations.update_one(
             {"_id": rotation_id},
-            {"$set": {"status": "approved", "decided_by": admin_email, "decided_at": now_utc, "remarks": admin_remarks, "updated_at": now_utc}},
-            session=session
-        )
-
-        # 3. Complete previous periods and initialize the new active billing period
-        mongo.db.billing_periods.update_many(
-            {"status": "active"},
-            {"$set": {"status": "completed", "completed_at": now_utc, "closed_by": admin_email}},
-            session=session
-        )
-        mongo.db.billing_periods.update_one(
-            {"period": new_period},
             {"$set": {
-                "active_room": new_room,
-                "status": "active",
-                "started_at": now_utc,
+                "status": "approved",
+                "decided_by": admin_email,
+                "decided_at": now_utc,
+                "remarks": admin_remarks,
+                "new_session_id": new_sess_doc["session_id"],
                 "updated_at": now_utc
             }},
-            upsert=True,
             session=session
         )
 
-    # Previously these writes ran one by one, so a failure part-way could leave zero
-    # active rooms and lock every mess representative out.
-    mongo.run_in_transaction(apply_activation)
+    new_sess_doc, _ = activate_mess_session(
+        new_room=new_room,
+        billing_period=new_period,
+        assignment_type="handover",
+        assigned_by=admin_email,
+        remarks=admin_remarks,
+        now_utc=now_utc,
+        session_callback=on_handover_session_tx,
+    )
 
     log_audit_event(
         actor=admin_email,
@@ -365,32 +368,26 @@ def decide_handover(handover_id):
         target_type="room",
         target_id=str(new_room),
         previous_values={"active_room": prev_room},
-        new_values={"active_room": new_room, "status": "active"},
+        new_values={"active_room": new_room, "status": "active", "session_id": new_sess_doc["session_id"]},
         remarks=admin_remarks,
         ip_address=request.remote_addr or ""
     )
 
     # Notify users
-    create_in_app_notification(None, "admin", "Mess Room Activated", f"Room {new_room} is now the active mess room.", "rotation")
+    create_in_app_notification(None, "admin", "Mess Room Activated", f"Room {new_room} is now the active mess room (Session {new_sess_doc['session_id']}).", "rotation")
 
     return success_response({
         "status": "approved",
         "active_room": new_room,
-        "deactivated_room": prev_room
-    }, f"Handover approved. Mess Room {new_room} is now active. Room {prev_room} access revoked.")
+        "deactivated_room": prev_room,
+        "session_id": new_sess_doc["session_id"],
+    }, f"Handover approved. Mess Room {new_room} is now active with a fresh ₹0 session. Room {prev_room} session closed and archived.")
 
-@rotations_bp.route("/admin-direct-rotation", methods=["POST"])
-@jwt_required
-@roles_required("admin")
-def admin_direct_rotation():
-    """
-    Admin directly executes mess room handover / rotation at any time.
-    Atomically deactivates current active room and activates target room.
-    Revokes previous room credentials, activates new room credentials, and records audit trail.
-    """
+def _execute_manual_room_assignment():
+    """Shared atomic handler for admin manual room assignment and direct rotation."""
     data = request.get_json() or {}
-    new_room_raw = data.get("new_room_number")
-    remarks = data.get("remarks", "").strip() or "Direct administrative mess room rotation executed by Warden"
+    new_room_raw = data.get("new_room_number") or data.get("room_number")
+    remarks = data.get("remarks", "").strip() or "Manual mess room assignment executed by Admin"
 
     if not new_room_raw:
         return error_response("Target mess room number is required.", 400)
@@ -406,43 +403,33 @@ def admin_direct_rotation():
 
     active_room = get_current_active_room_info()
     prev_room = int(active_room["room_number"]) if active_room else None
+    active_sess = get_current_active_session()
 
-    if prev_room and new_room == prev_room:
+    if prev_room and new_room == prev_room and not data.get("allow_same_room_new_session"):
         return error_response(f"Room {new_room} is already the currently active mess room.", 400)
 
     now_utc = datetime.now(timezone.utc)
     admin_email = g.current_user["email"]
     curr_period = get_current_billing_period()
 
-    # Snapshot for the handover archive record
     active_students = mongo.db.students.count_documents({"account_status": "active"})
-    prev_expenses = list(mongo.db.monthly_expenses.find({"room_number": prev_room, "billing_period": curr_period})) if prev_room else []
+    if active_sess:
+        prev_expenses = list(mongo.db.monthly_expenses.find({"session_id": active_sess["session_id"]}))
+    elif prev_room:
+        prev_expenses = list(mongo.db.monthly_expenses.find({"room_number": prev_room, "billing_period": curr_period}))
+    else:
+        prev_expenses = []
     prev_exp_sum = sum((to_decimal(e.get("amount")) for e in prev_expenses), Decimal("0.00"))
 
-    def apply_direct_rotation(session):
-        # 1. Switch the active room and mess representative access
-        _switch_active_room(new_room, now_utc, session)
-
-        # 2. Open proposals/handovers belonged to the previous room's cycle; leaving them
-        #    open let the Admin later approve a stale handover and re-activate a room.
-        superseded_note = "Superseded by direct administrative rotation"
-        mongo.db.mess_rotations.update_many(
-            {"status": {"$in": ["proposed", "handover_submitted"]}},
-            {"$set": {"status": "superseded", "remarks": superseded_note, "updated_at": now_utc}},
-            session=session
-        )
-        mongo.db.handover_records.update_many(
-            {"status": "submitted"},
-            {"$set": {"status": "superseded", "reviewed_by": admin_email, "reviewed_at": now_utc, "admin_remarks": superseded_note}},
-            session=session
-        )
-
-        # 3. Create rotation history record
+    def on_manual_session_tx(session, new_sess_doc, closed_sessions):
         rot_res = mongo.db.mess_rotations.insert_one({
             "previous_active_room": prev_room,
             "upcoming_room": new_room,
             "previous_billing_period": curr_period,
             "new_billing_period": curr_period,
+            "previous_session_id": active_sess["session_id"] if active_sess else None,
+            "new_session_id": new_sess_doc["session_id"],
+            "assignment_type": "manual",
             "status": "approved",
             "proposed_by": admin_email,
             "decided_by": admin_email,
@@ -454,12 +441,14 @@ def admin_direct_rotation():
             "updated_at": now_utc
         }, session=session)
 
-        # 4. Create handover archive record
         mongo.db.handover_records.insert_one({
             "rotation_id": rot_res.inserted_id,
             "previous_active_room": prev_room,
             "upcoming_room": new_room,
             "billing_period": curr_period,
+            "previous_session_id": active_sess["session_id"] if active_sess else None,
+            "new_session_id": new_sess_doc["session_id"],
+            "assignment_type": "manual",
             "student_count": active_students,
             "expense_summary": {
                 "total_entries": len(prev_expenses),
@@ -474,33 +463,220 @@ def admin_direct_rotation():
             "created_at": now_utc
         }, session=session)
 
-        # 5. Maintain active billing period
-        mongo.db.billing_periods.update_one(
-            {"period": curr_period},
-            {"$set": {"active_room": new_room, "status": "active", "updated_at": now_utc}},
-            upsert=True,
-            session=session
-        )
+    new_sess_doc, closed_sessions = activate_mess_session(
+        new_room=new_room,
+        billing_period=curr_period,
+        assignment_type="manual",
+        assigned_by=admin_email,
+        remarks=remarks,
+        now_utc=now_utc,
+        session_callback=on_manual_session_tx,
+    )
 
-    mongo.run_in_transaction(apply_direct_rotation)
+    cfg = get_rotation_config()
+    next_room = get_next_room_in_sequence(new_room, cfg)
 
-    # 6. Audit logging
     log_audit_event(
         actor=admin_email,
         actor_role="admin",
-        action="ADMIN_DIRECT_MESS_ROOM_ACTIVATION",
-        target_type="room",
-        target_id=str(new_room),
-        previous_values={"active_room": prev_room},
-        new_values={"active_room": new_room, "status": "active"},
+        action="ADMIN_MANUAL_MESS_ROOM_ASSIGNMENT",
+        target_type="mess_session",
+        target_id=new_sess_doc["session_id"],
+        previous_values={"active_room": prev_room, "closed_session_id": active_sess["session_id"] if active_sess else None},
+        new_values={"active_room": new_room, "session_id": new_sess_doc["session_id"], "assignment_type": "manual", "next_scheduled_room": next_room},
         remarks=remarks,
         ip_address=request.remote_addr or ""
     )
 
-    create_in_app_notification(None, "admin", "Direct Mess Rotation Executed", f"Room {new_room} was directly activated by Warden. Room {prev_room} deactivated.", "rotation")
+    create_in_app_notification(
+        None,
+        "admin",
+        "Manual Mess Room Assignment",
+        f"Room {new_room} was manually assigned by {admin_email} (New Session {new_sess_doc['session_id']}, ₹0.00). Room {prev_room} session closed to history.",
+        "rotation"
+    )
 
     return success_response({
         "active_room": new_room,
         "deactivated_room": prev_room,
-        "status": "approved"
-    }, f"Mess room successfully rotated to Room {new_room}. Room {prev_room} operational access revoked.")
+        "status": "approved",
+        "assignment_type": "manual",
+        "new_session": enrich_session(new_sess_doc),
+        "closed_session_id": active_sess["session_id"] if active_sess else None,
+        "next_scheduled_room": next_room,
+    }, f"Room {new_room} is now active with a fresh ₹0 session ({new_sess_doc['session_id']}). Previous Room {prev_room} records locked in history.")
+
+
+@rotations_bp.route("/admin-direct-rotation", methods=["POST"])
+@jwt_required
+@roles_required("admin")
+def admin_direct_rotation():
+    """Admin directly assigns / rotates active mess room immediately."""
+    return _execute_manual_room_assignment()
+
+
+@rotations_bp.route("/manual-assign", methods=["POST"])
+@jwt_required
+@roles_required("admin")
+def manual_assign_mess_room():
+    """Dedicated endpoint for Admin manual mess room assignment with immediate session switch."""
+    return _execute_manual_room_assignment()
+
+
+@rotations_bp.route("/sequence", methods=["GET", "PUT"])
+@jwt_required
+@roles_required("admin")
+def manage_rotation_sequence():
+    """View or update the predefined automatic monthly rotation sequence."""
+    if request.method == "GET":
+        cfg = get_rotation_config()
+        active_room = get_current_active_room_info()
+        cur_no = active_room.get("room_number") if active_room else None
+        return success_response({
+            **cfg,
+            "current_active_room": cur_no,
+            "next_scheduled_room": get_next_room_in_sequence(cur_no, cfg),
+        })
+
+    data = request.get_json() or {}
+    updates = {"updated_at": datetime.now(timezone.utc)}
+
+    if "rotation_sequence" in data:
+        if not isinstance(data["rotation_sequence"], list):
+            return error_response("rotation_sequence must be a list of room numbers.", 400)
+        valid_rooms = {int(r["room_number"]) for r in mongo.db.rooms.find({}, {"room_number": 1})}
+        cleaned = []
+        for item in data["rotation_sequence"]:
+            try:
+                rn = int(item)
+            except (TypeError, ValueError):
+                return error_response(f"Invalid room number '{item}' in rotation sequence.", 400)
+            if valid_rooms and rn not in valid_rooms:
+                return error_response(f"Room {rn} does not exist in mess room registry.", 400)
+            if rn not in cleaned:
+                cleaned.append(rn)
+        updates["rotation_sequence"] = cleaned
+
+    if "auto_rotation_enabled" in data:
+        updates["auto_rotation_enabled"] = bool(data["auto_rotation_enabled"])
+    if "rotation_wrap_around" in data:
+        updates["rotation_wrap_around"] = bool(data["rotation_wrap_around"])
+
+    mongo.db.settings.update_one(
+        {"key": "system_config"},
+        {"$set": updates, "$unset": {"rotation_alert": ""}},
+        upsert=True
+    )
+
+    cfg = get_rotation_config()
+    active_room = get_current_active_room_info()
+    cur_no = active_room.get("room_number") if active_room else None
+    next_room = get_next_room_in_sequence(cur_no, cfg)
+
+    log_audit_event(
+        actor=g.current_user["email"],
+        actor_role="admin",
+        action="ROTATION_SEQUENCE_UPDATED",
+        target_type="settings",
+        target_id="rotation_sequence",
+        new_values={
+            "rotation_sequence": cfg["rotation_sequence"],
+            "auto_rotation_enabled": cfg["auto_rotation_enabled"],
+            "rotation_wrap_around": cfg["rotation_wrap_around"],
+        },
+        ip_address=request.remote_addr or ""
+    )
+
+    return success_response({
+        **cfg,
+        "next_scheduled_room": next_room,
+    }, "Rotation schedule updated successfully.")
+
+
+@rotations_bp.route("/trigger-auto-rotation", methods=["POST"])
+@jwt_required
+@roles_required("admin")
+def trigger_auto_rotation():
+    """Admin trigger/recovery for pending automatic monthly calendar rotation."""
+    data = request.get_json(silent=True) or {}
+    target_period = data.get("target_period")
+    result = process_pending_monthly_rotation(reference_period=target_period, allow_retry_failed=True)
+    if result.get("reason") == "no_next_room":
+        return error_response(result.get("message", "No next room configured in rotation sequence."), 400)
+    if result.get("reason") == "failed":
+        return error_response(result.get("error", "Automatic rotation failed."), 500)
+    return success_response(result, "Automatic monthly rotation check completed.")
+
+
+@rotations_bp.route("/sessions", methods=["GET"])
+@jwt_required
+@roles_required("admin", "mess_representative")
+def list_mess_sessions():
+    """
+    List mess room sessions (active and/or closed historical sessions).
+    Supports filtering by status ('active'|'closed'|'all'), month, year, billing_period, and room_number.
+    """
+    user = g.current_user
+    status_filter = request.args.get("status", "all").strip().lower()
+    period_filter = request.args.get("period", "").strip()
+    month_filter = request.args.get("month", "").strip()
+    year_filter = request.args.get("year", "").strip()
+    room_filter = request.args.get("room_number", "").strip()
+    include_expenses = request.args.get("include_expenses", "").lower() in ("1", "true", "yes")
+
+    query = {}
+    if status_filter in ("active", "closed"):
+        query["status"] = status_filter
+    if period_filter and period_filter != "all":
+        query["billing_period"] = period_filter
+    if month_filter and month_filter != "all":
+        try:
+            query["month"] = int(month_filter)
+        except ValueError:
+            pass
+    if year_filter and year_filter != "all":
+        try:
+            query["year"] = int(year_filter)
+        except ValueError:
+            pass
+
+    if user["role"] == "mess_representative":
+        query["room_number"] = int(user["assigned_room"])
+    elif room_filter and room_filter != "all":
+        try:
+            query["room_number"] = int(room_filter)
+        except ValueError:
+            pass
+
+    docs = list(mongo.db.mess_sessions.find(query).sort("started_at", -1))
+    enriched = [enrich_session(d, include_expenses=include_expenses) for d in docs]
+
+    # Available filter options
+    base_scope = {"room_number": int(user["assigned_room"])} if user["role"] == "mess_representative" else {}
+    all_scoped = list(mongo.db.mess_sessions.find(base_scope, {"year": 1, "month": 1, "room_number": 1, "billing_period": 1}))
+    years = sorted({s["year"] for s in all_scoped if s.get("year")}, reverse=True)
+    rooms = sorted({s["room_number"] for s in all_scoped if s.get("room_number")})
+    periods = sorted({s["billing_period"] for s in all_scoped if s.get("billing_period")}, reverse=True)
+
+    return success_response({
+        "sessions": enriched,
+        "filters": {
+            "years": years,
+            "rooms": rooms,
+            "periods": periods,
+        }
+    })
+
+
+@rotations_bp.route("/sessions/<session_id>", methods=["GET"])
+@jwt_required
+@roles_required("admin", "mess_representative")
+def get_mess_session_detail(session_id):
+    """Retrieve a single session and its itemized expense ledger."""
+    sess = mongo.db.mess_sessions.find_one({"session_id": session_id})
+    if not sess:
+        return error_response("Mess session not found.", 404)
+    user = g.current_user
+    if user["role"] == "mess_representative" and int(sess["room_number"]) != int(user["assigned_room"]):
+        return error_response("Forbidden: You may only view sessions for your assigned mess room.", 403)
+    return success_response(enrich_session(sess, include_expenses=True))

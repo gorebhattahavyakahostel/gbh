@@ -8,6 +8,7 @@ from app.common.settings import get_min_reduction_days
 from app.bills.service import frozen_months_for_absence
 from app.audit.service import log_audit_event
 from app.notifications.service import send_email, get_base_email_template, create_in_app_notification, esc
+from app.rotations.session_service import get_current_active_session
 
 reductions_bp = Blueprint("reductions", __name__)
 
@@ -152,6 +153,7 @@ def apply_reduction():
 
     now_utc = datetime.now(timezone.utc)
     active_room = get_current_active_room_info()
+    active_sess = get_current_active_session()
     mess_room_number = int(active_room["room_number"]) if active_room and active_room.get("room_number") else None
 
     reduction_doc = {
@@ -159,6 +161,7 @@ def apply_reduction():
         "student_name": student["name"],
         "hostel_room_number": student.get("hostel_room_number"),
         "mess_room_number": mess_room_number,
+        "mess_session_id": active_sess["session_id"] if active_sess else None,
         "billing_period": current_period,
         "from_date": from_date_str,
         "to_date": to_date_str,
@@ -269,16 +272,14 @@ def list_all_reductions():
     if status:
         query["status"] = status
 
-    # Mess representative sees only reductions submitted for their active room's term
+    # Mess representative sees only reductions submitted for their active session
     if user.get("role") == "mess_representative":
-        assigned_room = int(user.get("assigned_room")) if user.get("assigned_room") else None
-        if assigned_room:
-            if assigned_room == 206:
-                query["$or"] = [
-                    {"mess_room_number": 206},
-                    {"mess_room_number": {"$exists": False}}
-                ]
-            else:
+        active_sess = get_current_active_session()
+        if active_sess:
+            query["mess_session_id"] = active_sess["session_id"]
+        else:
+            assigned_room = int(user.get("assigned_room")) if user.get("assigned_room") else None
+            if assigned_room:
                 query["mess_room_number"] = assigned_room
     elif user.get("role") == "admin":
         room_req = request.args.get("room_number")

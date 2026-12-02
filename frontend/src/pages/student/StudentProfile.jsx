@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { User, Mail, Phone, Home, Calendar, CreditCard, Shield } from 'lucide-react';
+import { User, Mail, Phone, Home, Calendar, CreditCard, Shield, KeyRound } from 'lucide-react';
 import api from '../../api/client';
 import StatusBadge from '../../components/common/StatusBadge';
+import ChangePasswordModal from '../../components/ChangePasswordModal';
 
 export default function StudentProfile() {
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [showChangePassword, setShowChangePassword] = useState(false);
 
   useEffect(() => {
     const fetchProfile = async () => {
@@ -101,10 +103,19 @@ export default function StudentProfile() {
               <p className="text-sm font-medium text-emerald-600 dark:text-emerald-400">
                 OTP-Protected Identity
               </p>
+              <button
+                type="button"
+                onClick={() => setShowChangePassword(true)}
+                className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 rounded-xl text-xs font-semibold transition-colors cursor-pointer"
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                <span>Change Password</span>
+              </button>
             </div>
           </div>
         </div>
       </div>
+      <ChangePasswordModal isOpen={showChangePassword} onClose={() => setShowChangePassword(false)} />
     </div>
   );
 }

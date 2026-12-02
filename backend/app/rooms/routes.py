@@ -4,7 +4,7 @@ from app.extensions import mongo
 from app.common.response import success_response, error_response
 from app.common.auth_middleware import jwt_required, roles_required
 from app.audit.service import log_audit_event
-from app.common.security import hash_password, password_change_fields
+from app.common.security import hash_password, password_change_fields, validate_strong_password
 from app.common.decimal_util import to_decimal
 from app.bills.service import get_bill_split
 from app.common.timezone import get_current_billing_period
@@ -248,8 +248,13 @@ def admin_reset_mess_account(room_number):
     new_password = data.get("new_password", "")
     remarks = data.get("remarks", "").strip()
 
-    if not new_password or len(new_password) < 8:
-        return error_response("Password must be at least 8 characters long.", 400)
+    if not new_password:
+        return error_response("New password is required.", 400)
+    if "confirm_password" in data and data.get("confirm_password") != new_password:
+        return error_response("New password and confirm password do not match.", 400)
+    is_valid, _, pwd_err = validate_strong_password(new_password)
+    if not is_valid:
+        return error_response(pwd_err, 400)
     if not remarks:
         return error_response("Mandatory administrative remarks required for password reset.", 400)
 

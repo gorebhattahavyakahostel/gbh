@@ -265,8 +265,11 @@ def test_rep_cannot_change_closed_period_records(client):
     assert res.status_code == 403
     res = client.post(f"/api/v1/reductions/{old_reduction}/decision", headers=auth(rep), json={"action": "rejected"})
     assert res.status_code == 403
+    # Even Admin cannot edit or delete closed historical expenses (Section 6 permanent immutability)
     res = client.put(f"/api/v1/expenses/{old_expense}", headers=auth(admin), json={"amount": "5", "reason": "fix"})
-    assert res.status_code == 200
+    assert res.status_code == 403
+    res = client.delete(f"/api/v1/expenses/{old_expense}", headers=auth(admin), json={"reason": "fix"})
+    assert res.status_code == 403
 
 
 def test_rep_cannot_record_an_expense_for_another_room(client):

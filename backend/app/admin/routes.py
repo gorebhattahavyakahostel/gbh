@@ -12,9 +12,17 @@ from app.common.settings import get_min_reduction_days, get_report_window_days
 from app.audit.service import log_audit_event
 from app.common.validators import is_valid_email
 from app.rotations.service import latest_cycle_rotation
+from app.rotations.session_service import (
+    build_rotation_calendar,
+    enrich_session,
+    ensure_active_session_exists,
+    get_next_room_in_sequence,
+    get_rotation_config,
+    process_pending_monthly_rotation,
+)
 
 import re
-from app.common.security import hash_password
+from app.common.security import hash_password, validate_strong_password
 from app.config import Config
 
 admin_bp = Blueprint("admin", __name__)
@@ -24,23 +32,22 @@ admin_bp = Blueprint("admin", __name__)
 @roles_required("admin")
 def get_admin_dashboard():
     """Admin Master Dashboard Aggregates."""
-    current_period = get_current_billing_period()
+    process_pending_monthly_rotation()
+    active_sess = ensure_active_session_exists()
+    current_period = active_sess["billing_period"] if active_sess else get_current_billing_period()
     active_room = get_current_active_room_info()
-    active_room_no = int(active_room["room_number"]) if active_room and active_room.get("room_number") else None
+    active_room_no = int(active_room["room_number"]) if active_room and active_room.get("room_number") else (active_sess.get("room_number") if active_sess else None)
+    active_sess_id = active_sess.get("session_id") if active_sess else None
 
     total_students = mongo.db.students.count_documents({})
     active_students = mongo.db.students.count_documents({"account_status": "active"})
     total_rooms = mongo.db.rooms.count_documents({})
 
     active_red_query = {"billing_period": current_period}
-    if active_room_no:
-        if active_room_no == 206:
-            active_red_query["$or"] = [
-                {"mess_room_number": 206},
-                {"mess_room_number": {"$exists": False}}
-            ]
-        else:
-            active_red_query["mess_room_number"] = active_room_no
+    if active_sess_id:
+        active_red_query["mess_session_id"] = active_sess_id
+    elif active_room_no:
+        active_red_query["mess_room_number"] = active_room_no
 
     approved_docs = list(mongo.db.reductions.find(dict(active_red_query, status="approved")))
     approved_days = sum(r.get("total_days", 0) for r in approved_docs)
@@ -54,10 +61,8 @@ def get_admin_dashboard():
     pending_days = sum(r.get("total_days", 0) for r in pending_docs)
     pending_reductions = len(pending_docs)
 
-    active_exp_query = {"billing_period": current_period}
-    if active_room_no:
-        active_exp_query["room_number"] = active_room_no
-
+    # Current session expenses ONLY (fresh session = ₹0)
+    active_exp_query = {"session_id": active_sess_id} if active_sess_id else {"billing_period": current_period, "room_number": active_room_no}
     expenses = list(mongo.db.monthly_expenses.find(active_exp_query))
     expense_count = len(expenses)
     monthly_expenses_sum = sum((to_decimal(e.get("amount")) for e in expenses), Decimal("0.00"))
@@ -71,7 +76,9 @@ def get_admin_dashboard():
 
     latest_rotation = latest_cycle_rotation(active_room)
     is_open = latest_rotation is not None and latest_rotation.get("status") in ("proposed", "handover_submitted")
-    upcoming_room = latest_rotation.get("upcoming_room") if is_open else None
+    cfg = get_rotation_config()
+    next_scheduled_room = get_next_room_in_sequence(active_room_no, cfg)
+    upcoming_room = latest_rotation.get("upcoming_room") if is_open else next_scheduled_room
 
     recent_audits = list(mongo.db.audit_logs.find().sort("timestamp", -1).limit(8))
 
@@ -79,9 +86,14 @@ def get_admin_dashboard():
         "total_students": total_students,
         "active_students": active_students,
         "total_rooms": total_rooms,
-        "current_active_room": active_room.get("room_number") if active_room else None,
+        "current_active_room": active_room_no,
         "upcoming_room": upcoming_room,
+        "next_scheduled_room": next_scheduled_room,
+        "auto_rotation_enabled": cfg["auto_rotation_enabled"],
+        "rotation_alert": cfg.get("rotation_alert"),
         "active_billing_period": current_period,
+        "active_session": enrich_session(active_sess) if active_sess else None,
+        "sessions_calendar": build_rotation_calendar(active_sess, cfg),
         "pending_reductions": pending_reductions,
         "pending_reduction_days": pending_days,
         "approved_reductions": approved_reductions,
@@ -331,10 +343,15 @@ def add_admin():
     """
     data = request.get_json(silent=True) or {}
     source = data.get("source", "student")
-    password = data.get("password", "").strip()
+    password = data.get("password", "")
 
-    if not password or len(password) < 8:
-        return error_response("Password is required and must be at least 8 characters long.", 400)
+    if not password:
+        return error_response("Password is required.", 400)
+    if "confirm_password" in data and data.get("confirm_password") != password:
+        return error_response("New password and confirm password do not match.", 400)
+    is_valid, _, pwd_err = validate_strong_password(password)
+    if not is_valid:
+        return error_response(pwd_err, 400)
 
     student = None
     if source == "student":

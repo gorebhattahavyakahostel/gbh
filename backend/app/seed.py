@@ -52,8 +52,14 @@ def init_indexes():
 
     # Expenses
     db.monthly_expenses.create_index([("room_number", 1), ("billing_period", 1)])
+    db.monthly_expenses.create_index("session_id")
     db.monthly_expenses.create_index("expense_date")
     db.monthly_expenses.create_index("category")
+
+    # Mess Sessions
+    db.mess_sessions.create_index("session_id", unique=True)
+    db.mess_sessions.create_index("status")
+    db.mess_sessions.create_index([("billing_period", 1), ("room_number", 1)])
 
     # Frozen bills of months already sent to students: one per month
     db.bill_snapshots.create_index("period", unique=True)
@@ -87,8 +93,20 @@ def seed_database():
             "min_reduction_days": Config.MIN_REDUCTION_DAYS,
             "report_window_days_before_end": Config.REPORT_WINDOW_DAYS_BEFORE_END,
             "expense_categories": DEFAULT_EXPENSE_CATEGORIES,
+            "rotation_sequence": list(ALL_ROOM_NUMBERS),
+            "auto_rotation_enabled": True,
+            "rotation_wrap_around": True,
             "updated_at": now_utc
         })
+    else:
+        db.settings.update_one(
+            {"key": "system_config", "rotation_sequence": {"$exists": False}},
+            {"$set": {
+                "rotation_sequence": list(ALL_ROOM_NUMBERS),
+                "auto_rotation_enabled": True,
+                "rotation_wrap_around": True,
+            }}
+        )
 
     # 2. Ensure all 19 rooms exist. Existing rooms are left untouched: overwriting their
     #    status here used to undo every mess rotation whenever the server restarted.
@@ -149,6 +167,11 @@ def seed_database():
             "started_at": now_utc,
             "created_at": now_utc
         })
+
+    # 6. Reconcile sessions & process any pending calendar-month auto-rotation
+    from app.rotations.session_service import reconcile_legacy_sessions_and_periods, process_pending_monthly_rotation
+    reconcile_legacy_sessions_and_periods()
+    process_pending_monthly_rotation()
 
 def _seed_demo_accounts(db, now_utc):
     # Active Mess Representative for Room 206

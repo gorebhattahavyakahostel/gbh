@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Shield, KeyRound, CheckCircle2, AlertCircle } from 'lucide-react';
 import api from '../../api/client';
+import StrongPasswordFields from '../../components/common/StrongPasswordFields';
+import { isStrongPassword } from '../../utils/passwordValidation';
 
 // Real account state (the table used to show "Active" for every account)
 function accountStatus(acc, activeRoom) {
@@ -19,6 +21,7 @@ export default function AdminMessAccounts() {
   const [loading, setLoading] = useState(true);
   const [resetRoom, setResetRoom] = useState(null);
   const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [remarks, setRemarks] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -50,9 +53,18 @@ export default function AdminMessAccounts() {
     e.preventDefault();
     setError('');
     setSuccess('');
+    if (newPassword !== confirmPassword) {
+      setError('New password and confirm password do not match.');
+      return;
+    }
+    if (!isStrongPassword(newPassword)) {
+      setError('Please satisfy all strong password requirements.');
+      return;
+    }
     try {
       const res = await api.post(`/rooms/mess-accounts/${resetRoom.assigned_room}/reset`, {
         new_password: newPassword,
+        confirm_password: confirmPassword,
         remarks: remarks || 'Warden administrative password override'
       });
       if (res.data.success) {
@@ -105,6 +117,7 @@ export default function AdminMessAccounts() {
                       onClick={() => {
                         setResetRoom(acc);
                         setNewPassword('');
+                        setConfirmPassword('');
                         setRemarks('');
                         setError('');
                         setSuccess('');
@@ -133,17 +146,15 @@ export default function AdminMessAccounts() {
             {success && <div className="p-3 bg-emerald-50 text-emerald-600 text-xs rounded-xl">{success}</div>}
 
             <form onSubmit={handleAdminReset} className="space-y-3 text-xs">
-              <div>
-                <label className="block text-slate-500 font-semibold mb-1">New Password</label>
-                <input
-                  type="password"
-                  required
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="Minimum 8 characters"
-                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-xl"
-                />
-              </div>
+              <StrongPasswordFields
+                password={newPassword}
+                onPasswordChange={setNewPassword}
+                confirmPassword={confirmPassword}
+                onConfirmPasswordChange={setConfirmPassword}
+                passwordLabel="New Password"
+                confirmLabel="Confirm New Password"
+                required
+              />
               <div>
                 <label className="block text-slate-500 font-semibold mb-1">Mandatory Administrative Remarks</label>
                 <input
@@ -152,7 +163,7 @@ export default function AdminMessAccounts() {
                   value={remarks}
                   onChange={(e) => setRemarks(e.target.value)}
                   placeholder="e.g. Authorized password renewal by Warden"
-                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-xl"
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
                 />
               </div>
               <div className="flex justify-end gap-2 pt-2">
@@ -165,7 +176,8 @@ export default function AdminMessAccounts() {
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-amber-600 text-white font-semibold rounded-xl"
+                  disabled={!isStrongPassword(newPassword) || newPassword !== confirmPassword || !remarks.trim()}
+                  className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white font-semibold rounded-xl disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   Execute Reset & Audit
                 </button>

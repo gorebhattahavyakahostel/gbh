@@ -9,7 +9,7 @@ from app.common.response import success_response, error_response
 from app.common.security import (
     hash_password, verify_password, generate_otp, hash_otp, verify_otp_hash,
     generate_jwt_token, check_rate_limit, reset_rate_limit, is_rate_limited, record_rate_limit_attempt,
-    check_otp_cooldown, password_change_fields
+    check_otp_cooldown, password_change_fields, validate_strong_password
 )
 from app.common.auth_middleware import jwt_required, get_current_active_room_info
 from app.common.timezone import as_utc
@@ -322,8 +322,11 @@ def activate_student():
 
     if not token or not session_id or not otp or not password:
         return error_response("All fields are required: token, session_id, verification OTP, and password.", 400)
-    if len(password) < 8:
-        return error_response("Password must be at least 8 characters long.", 400)
+    if "confirm_password" in data and data.get("confirm_password") != password:
+        return error_response("New password and confirm password do not match.", 400)
+    is_valid, _, pwd_err = validate_strong_password(password)
+    if not is_valid:
+        return error_response(pwd_err, 400)
 
     now_utc = datetime.now(timezone.utc)
     student = mongo.db.students.find_one({
@@ -565,8 +568,11 @@ def student_reset_password():
 
     if not session_id or not otp or not new_password:
         return error_response("Session ID, OTP, and new password are required.", 400)
-    if len(new_password) < 8:
-        return error_response("Password must be at least 8 characters long.", 400)
+    if "confirm_password" in data and data.get("confirm_password") != new_password:
+        return error_response("New password and confirm password do not match.", 400)
+    is_valid, _, pwd_err = validate_strong_password(new_password)
+    if not is_valid:
+        return error_response(pwd_err, 400)
 
     now_utc = datetime.now(timezone.utc)
     verification = mongo.db.otp_verifications.find_one({
@@ -814,8 +820,11 @@ def mess_recovery_verify():
 
     if not session_id or not room_number or not otp1 or not otp2 or not new_password:
         return error_response("All fields are required: session_id, room_number, otp1, otp2, new_password.", 400)
-    if len(new_password) < 8:
-        return error_response("Password must be at least 8 characters long.", 400)
+    if "confirm_password" in data and data.get("confirm_password") != new_password:
+        return error_response("New password and confirm password do not match.", 400)
+    is_valid, _, pwd_err = validate_strong_password(new_password)
+    if not is_valid:
+        return error_response(pwd_err, 400)
 
     room_number = parse_room_number(room_number)
     if room_number is None:
@@ -886,3 +895,61 @@ def mess_recovery_verify():
     create_in_app_notification(None, "admin", "Mess Password Reset", f"Room {room_number} password was reset via dual OTP verification.", "security")
 
     return success_response(None, f"Password for Mess Room {room_number} has been reset successfully. You can now log in.")
+
+
+@auth_bp.route("/change-password", methods=["POST"])
+@jwt_required
+def change_password():
+    """
+    Authenticated self-service password change for Admin, Mess Representative, and Student.
+    Requires current_password, new_password, and confirm_password matching strong password policy.
+    """
+    data = request.get_json() or {}
+    current_password = data.get("current_password", "")
+    new_password = data.get("new_password", "")
+    confirm_password = data.get("confirm_password", "")
+
+    if not current_password or not new_password or not confirm_password:
+        return error_response("Current password, new password, and confirm new password are required.", 400)
+
+    if new_password != confirm_password:
+        return error_response("New password and confirm password do not match.", 400)
+
+    is_valid, _, pwd_err = validate_strong_password(new_password)
+    if not is_valid:
+        return error_response(pwd_err, 400)
+
+    user = mongo.db.users.find_one({"email": g.current_user["email"]})
+    if not user:
+        return error_response("User account not found.", 404)
+
+    if not verify_password(user.get("password_hash", ""), current_password):
+        return error_response("Current password is incorrect.", 400)
+
+    new_hash = hash_password(new_password)
+    mongo.db.users.update_one(
+        {"_id": user["_id"]},
+        {"$set": password_change_fields(new_hash)}
+    )
+
+    # Issue a fresh JWT token so the user's current session remains valid while revoking old tokens
+    token_payload = {
+        "sub": str(user["_id"]),
+        "email": user["email"],
+        "role": user["role"],
+        "name": user.get("name", ""),
+        "assigned_room": user.get("assigned_room"),
+        "student_id": user.get("student_id")
+    }
+    fresh_token = generate_jwt_token(token_payload)
+
+    log_audit_event(
+        actor=user["email"],
+        actor_role=user["role"],
+        action="USER_PASSWORD_CHANGED",
+        target_type="user",
+        target_id=str(user["_id"]),
+        ip_address=request.remote_addr or ""
+    )
+
+    return success_response({"token": fresh_token}, "Password changed successfully.")

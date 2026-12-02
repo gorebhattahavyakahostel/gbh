@@ -28,19 +28,21 @@ def as_utc(dt):
 def get_current_billing_period() -> str:
     """
     Return active billing period as 'YYYY-MM'.
-    Checks MongoDB billing_periods collection for active period,
-    falling back to current Asia/Kolkata calendar month.
+    Checks MongoDB billing_periods collection first (kept synced with active mess_session),
+    then active mess_sessions, falling back to current Asia/Kolkata calendar month.
     """
     try:
         from app.extensions import mongo
-        active_bp = mongo.db.billing_periods.find_one({
-            "$or": [
-                {"status": "active"},
-                {"is_active": True}
-            ]
-        })
+        active_bp = mongo.db.billing_periods.find_one(
+            {"$or": [{"status": "active"}, {"is_active": True}]},
+            sort=[("period", -1)]
+        )
         if active_bp and active_bp.get("period"):
             return active_bp["period"]
+
+        active_sess = mongo.db.mess_sessions.find_one({"status": "active"}, sort=[("started_at", -1)])
+        if active_sess and active_sess.get("billing_period"):
+            return active_sess["billing_period"]
     except Exception:
         pass
     now = get_now_local()

@@ -1,11 +1,13 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { 
   Shield, UserPlus, Users, Search, Trash2, KeyRound, Mail, Phone, 
-  CheckCircle2, AlertCircle, Copy, Check, Eye, EyeOff, Sparkles, 
+  CheckCircle2, AlertCircle, Copy, Check, Sparkles, 
   GraduationCap, Building2, AlertTriangle, Loader2 
 } from 'lucide-react';
 import api from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
+import StrongPasswordFields from '../../components/common/StrongPasswordFields';
+import { isStrongPassword } from '../../utils/passwordValidation';
 
 export default function AdminManagement() {
   const { user: currentUser } = useAuth();
@@ -27,7 +29,7 @@ export default function AdminManagement() {
 
   // Password & Security
   const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
@@ -98,12 +100,22 @@ export default function AdminManagement() {
   }, [admins]);
 
   const generateRandomPassword = () => {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%';
-    let pwd = 'Admin@';
-    for (let i = 0; i < 6; i++) {
-      pwd += chars.charAt(Math.floor(Math.random() * chars.length));
+    const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+    const lower = 'abcdefghijkmnopqrstuvwxyz';
+    const digits = '23456789';
+    const special = '!@#$%';
+    const all = upper + lower + digits + special;
+    let pwd =
+      'Admin@' +
+      upper.charAt(Math.floor(Math.random() * upper.length)) +
+      lower.charAt(Math.floor(Math.random() * lower.length)) +
+      digits.charAt(Math.floor(Math.random() * digits.length)) +
+      special.charAt(Math.floor(Math.random() * special.length));
+    for (let i = 0; i < 2; i++) {
+      pwd += all.charAt(Math.floor(Math.random() * all.length));
     }
     setPassword(pwd);
+    setConfirmPassword(pwd);
   };
 
   const handleOpenModal = () => {
@@ -114,6 +126,7 @@ export default function AdminManagement() {
     setOtherEmail('');
     setOtherPhone('');
     setPassword('');
+    setConfirmPassword('');
     setError('');
     setModalOpen(true);
   };
@@ -121,12 +134,21 @@ export default function AdminManagement() {
   const handleCreateAdmin = async (e) => {
     e.preventDefault();
     setError('');
+    if (password !== confirmPassword) {
+      setError('New password and confirm password do not match.');
+      return;
+    }
+    if (!isStrongPassword(password)) {
+      setError('Please satisfy all strong password requirements.');
+      return;
+    }
     setSubmitting(true);
 
     try {
       const payload = {
         source,
-        password
+        password,
+        confirm_password: confirmPassword
       };
 
       if (source === 'student') {
@@ -583,11 +605,11 @@ export default function AdminManagement() {
               )}
 
               {/* Password Input with Generate Option */}
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                    Administrator Password <span className="text-rose-500">*</span>
-                  </label>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Administrator Password Security <span className="text-rose-500">*</span>
+                  </span>
                   <button
                     type="button"
                     onClick={generateRandomPassword}
@@ -598,24 +620,16 @@ export default function AdminManagement() {
                   </button>
                 </div>
 
-                <div className="relative">
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required
-                    placeholder="Minimum 8 characters"
-                    className="w-full pl-3.5 pr-10 py-2.5 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-white font-mono focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
-                  >
-                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-                <p className="text-[11px] text-slate-400 mt-1">
+                <StrongPasswordFields
+                  password={password}
+                  onPasswordChange={setPassword}
+                  confirmPassword={confirmPassword}
+                  onConfirmPasswordChange={setConfirmPassword}
+                  passwordLabel="Administrator Password"
+                  confirmLabel="Confirm Administrator Password"
+                  required
+                />
+                <p className="text-[11px] text-slate-400">
                   The admin will sign in with <code>{previewLoginEmail}</code> and this password.
                 </p>
               </div>
@@ -631,8 +645,8 @@ export default function AdminManagement() {
                 </button>
                 <button
                   type="submit"
-                  disabled={submitting}
-                  className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs rounded-xl transition-colors shadow-xs flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                  disabled={submitting || !isStrongPassword(password) || password !== confirmPassword}
+                  className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs rounded-xl transition-colors shadow-xs flex items-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   <span>Create Administrator</span>

@@ -37,12 +37,14 @@ def get_available_bill_periods():
 
     period_totals = {}
     for p in periods:
-        exps = list(mongo.db.monthly_expenses.find({"billing_period": p}, {"amount": 1}))
+        exps = list(mongo.db.monthly_expenses.find({"billing_period": p}, {"amount": 1, "room_number": 1}))
         tot = sum(to_decimal(e.get("amount", 0)) for e in exps)
+        rooms_in_period = sorted({int(e["room_number"]) for e in exps if e.get("room_number") is not None})
         period_totals[p] = {
             "total_amount": float(tot),
             "formatted_amount": f"₹ {float(tot):,.2f}",
-            "expense_count": len(exps)
+            "expense_count": len(exps),
+            "rooms": rooms_in_period,
         }
 
     return success_response({

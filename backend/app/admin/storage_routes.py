@@ -54,6 +54,9 @@ def check_and_execute_expired_purge():
         mongo.db.otp_verifications.delete_many({})
         mongo.db.handover_records.delete_many({})
         mongo.db.mess_rotations.delete_many({})
+        mongo.db.mess_sessions.delete_many({})
+        mongo.db.expense_submissions.delete_many({})
+        mongo.db.monthly_rotation_locks.delete_many({})
         
         mongo.db.system_purge.update_one(
             {"_id": purge_rec["_id"]},

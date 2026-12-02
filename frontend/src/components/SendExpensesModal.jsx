@@ -166,10 +166,11 @@ export default function SendExpensesModal({ isOpen, onClose, onSent, isLocked })
                 >
                   {dbPeriods.map((p) => {
                     const info = periodTotals[p];
+                    const roomsLabel = info?.rooms?.length ? ` (Room${info.rooms.length > 1 ? 's' : ''} ${info.rooms.join(', ')})` : '';
                     const amtStr = info ? ` — ₹ ${Number(info.total_amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}` : '';
                     return (
                       <option key={p} value={p}>
-                        {formatMonthYear(p)} {p === activePeriod ? '(Current Month)' : ''}{amtStr}
+                        {formatMonthYear(p)}{roomsLabel} {p === activePeriod ? '[Current]' : ''}{amtStr}
                       </option>
                     );
                   })}

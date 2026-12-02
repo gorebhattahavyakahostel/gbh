@@ -25,6 +25,9 @@ def create_app(config_class=Config):
         except Exception as e:
             app.logger.warning(f"Database initialization/seeding warning: {e}")
 
+    from app.rotations.session_service import start_rotation_scheduler
+    start_rotation_scheduler(app)
+
     # Register Blueprints
     from app.auth.routes import auth_bp
     from app.students.routes import students_bp

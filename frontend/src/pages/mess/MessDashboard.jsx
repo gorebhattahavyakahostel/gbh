@@ -56,12 +56,17 @@ export default function MessDashboard() {
       <div className="bg-linear-to-r from-slate-900 to-slate-800 rounded-3xl p-6 md:p-8 text-white shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-4 border border-slate-700">
         <div>
           <span className="inline-block px-3 py-1 bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 rounded-full text-xs font-semibold uppercase tracking-wider mb-2">
-            Active Mess Room {data.current_active_room}
+            Active Mess Room {data.current_active_room} &bull; {data.active_session?.assignment_type === 'manual' ? 'Manual Session' : 'Monthly Session'}
           </span>
           <h1 className="text-2xl md:text-3xl font-bold">Active Mess Operations Portal</h1>
           <p className="text-slate-300 text-sm mt-1">
-            Billing Period: <strong>{formatMonthYear(data.active_billing_period)}</strong> &bull; Upcoming Handover: <strong>{data.upcoming_room ? `Room ${data.upcoming_room}` : 'Not Proposed'}</strong>
+            Billing Period: <strong>{formatMonthYear(data.active_billing_period)}</strong> &bull; Next in Sequence: <strong>{data.next_scheduled_room ? `Room ${data.next_scheduled_room}` : 'Not Set'}</strong>
           </p>
+          {data.active_session?.session_id && (
+            <p className="text-[11px] font-mono text-slate-400 mt-1">
+              Session ID: {data.active_session.session_id}
+            </p>
+          )}
         </div>
         <div className="flex gap-2">
           <Link

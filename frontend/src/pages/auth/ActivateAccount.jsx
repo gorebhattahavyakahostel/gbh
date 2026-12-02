@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useSearchParams, useNavigate, Link } from 'react-router-dom';
 import { ShieldCheck, Lock, Mail, KeyRound, AlertCircle, CheckCircle2, RotateCcw } from 'lucide-react';
 import api from '../../api/client';
+import StrongPasswordFields from '../../components/common/StrongPasswordFields';
+import { isStrongPassword } from '../../utils/passwordValidation';
 
 export default function ActivateAccount() {
   const [searchParams] = useSearchParams();
@@ -72,11 +74,11 @@ export default function ActivateAccount() {
       return;
     }
     if (password !== confirmPassword) {
-      setError('Passwords do not match.');
+      setError('New password and confirm password do not match.');
       return;
     }
-    if (password.length < 8) {
-      setError('Password must be at least 8 characters long.');
+    if (!isStrongPassword(password)) {
+      setError('Please satisfy all strong password requirements.');
       return;
     }
 
@@ -86,7 +88,8 @@ export default function ActivateAccount() {
         token,
         session_id: sessionId,
         otp,
-        password
+        password,
+        confirm_password: confirmPassword
       });
       if (res.data.success) {
         setSuccess(true);
@@ -198,45 +201,20 @@ export default function ActivateAccount() {
               </div>
             </div>
 
-            {/* Password Fields */}
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1.5">
-                Create New Password
-              </label>
-              <div className="relative">
-                <Lock className="w-5 h-5 absolute left-3.5 top-3 text-slate-400" />
-                <input
-                  type="password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Minimum 8 characters"
-                  className="w-full pl-11 pr-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1.5">
-                Confirm Password
-              </label>
-              <div className="relative">
-                <Lock className="w-5 h-5 absolute left-3.5 top-3 text-slate-400" />
-                <input
-                  type="password"
-                  required
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="Repeat new password"
-                  className="w-full pl-11 pr-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-            </div>
+            <StrongPasswordFields
+              password={password}
+              onPasswordChange={setPassword}
+              confirmPassword={confirmPassword}
+              onConfirmPasswordChange={setConfirmPassword}
+              passwordLabel="Create New Password"
+              confirmLabel="Confirm New Password"
+              required
+            />
 
             <button
               type="submit"
-              disabled={loading || !token}
-              className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl text-sm shadow-md transition-colors disabled:opacity-50"
+              disabled={loading || !token || !otp.trim() || !isStrongPassword(password) || password !== confirmPassword}
+              className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl text-sm shadow-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {loading ? 'Verifying OTP & Activating...' : 'Verify OTP & Activate Account'}
             </button>

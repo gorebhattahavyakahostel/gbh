@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { 
   Building2, Users, FileText, Receipt, ArrowLeftRight, Bell, Settings, 
   LogOut, Sun, Moon, Menu, X, Shield, Calendar, UserCheck, CheckCircle2, AlertTriangle, Calculator,
-  Lock, Unlock, Send, Loader2, UserPlus, Database, MessageSquare, Sparkles, Phone, Mail, MapPin, Clock
+  Lock, Unlock, Send, Loader2, UserPlus, Database, MessageSquare, Sparkles, Phone, Mail, MapPin, Clock, History, KeyRound
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
@@ -11,6 +11,7 @@ import api from '../api/client';
 import AdminInfoModal from '../components/AdminInfoModal';
 import FeedbackModal from '../components/FeedbackModal';
 import SendExpensesModal from '../components/SendExpensesModal';
+import ChangePasswordModal from '../components/ChangePasswordModal';
 
 export default function DashboardLayout({ children }) {
   const { user, logout } = useAuth();
@@ -23,6 +24,7 @@ export default function DashboardLayout({ children }) {
   const [showAdminInfoModal, setShowAdminInfoModal] = useState(false);
   const [showFeedbackModal, setShowFeedbackModal] = useState(false);
   const [showSendExpensesModal, setShowSendExpensesModal] = useState(false);
+  const [showChangePasswordModal, setShowChangePasswordModal] = useState(false);
 
   // Admin Lock & Send Expenses State
   const [isLocked, setIsLocked] = useState(false);
@@ -100,6 +102,7 @@ export default function DashboardLayout({ children }) {
       { name: 'Student Management', path: '/mess/students', icon: Users },
       { name: 'Reduction Management', path: '/mess/reductions', icon: FileText },
       { name: 'Monthly Expenses', path: '/mess/expenses', icon: Receipt },
+      { name: 'Expense History', path: '/mess/expense-history', icon: History },
       { name: 'Bill Split Sheet', path: '/mess/bill-split', icon: Calculator },
       { name: 'Expense & PDF Reports', path: '/mess/reports', icon: FileText },
       { name: 'Mess Rotation & Handover', path: '/mess/rotation', icon: ArrowLeftRight },
@@ -114,6 +117,7 @@ export default function DashboardLayout({ children }) {
       { name: 'Mess Rotation & Handovers', path: '/admin/rotation', icon: ArrowLeftRight },
       { name: 'Reductions', path: '/admin/reductions', icon: FileText },
       { name: 'Monthly Expenses', path: '/admin/expenses', icon: Receipt },
+      { name: 'Expense History', path: '/admin/expense-history', icon: History },
       { name: 'Bill Split Sheet', path: '/admin/bill-split', icon: Calculator },
       { name: 'Reports & Exports', path: '/admin/reports', icon: FileText },
       { name: 'Audit Logs', path: '/admin/audit-logs', icon: Shield },
@@ -268,6 +272,13 @@ export default function DashboardLayout({ children }) {
             </button>
           </div>
           <button
+            onClick={() => setShowChangePasswordModal(true)}
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800/80 hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+          >
+            <KeyRound className="w-3.5 h-3.5" />
+            <span>Change Password</span>
+          </button>
+          <button
             onClick={handleLogout}
             className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-sm font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
           >
@@ -395,6 +406,7 @@ export default function DashboardLayout({ children }) {
     {/* Modals */}
     <AdminInfoModal isOpen={showAdminInfoModal} onClose={() => setShowAdminInfoModal(false)} />
     <FeedbackModal isOpen={showFeedbackModal} onClose={() => setShowFeedbackModal(false)} />
+    <ChangePasswordModal isOpen={showChangePasswordModal} onClose={() => setShowChangePasswordModal(false)} />
     <SendExpensesModal
       isOpen={showSendExpensesModal}
       onClose={() => setShowSendExpensesModal(false)}

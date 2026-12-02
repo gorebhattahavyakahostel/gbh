@@ -8,13 +8,19 @@ from werkzeug.utils import secure_filename
 from app.extensions import mongo
 from app.config import Config
 from app.common.response import success_response, error_response
-from app.common.auth_middleware import jwt_required, require_active_mess_room, get_current_active_room_info
+from app.common.auth_middleware import jwt_required, require_active_mess_room, roles_required, get_current_active_room_info
 from app.common.timezone import parse_date, is_date_in_period, get_current_billing_period, is_valid_period
 from app.common.validators import validate_file_signature
 from app.common.decimal_util import to_decimal128, to_decimal, format_inr
 from app.common.settings import get_report_window_days
 from app.audit.service import log_audit_event
 from app.bills.service import is_period_frozen
+from app.rotations.session_service import (
+    ensure_active_session_exists,
+    get_current_active_session,
+    enrich_session,
+    process_pending_monthly_rotation,
+)
 
 def _frozen_period_error(period):
     """Once a month's bills are sent they are final: its expenses can't change until it is reopened."""
@@ -26,18 +32,52 @@ def _frozen_period_error(period):
         )
     return None
 
-def _closed_period_error(expense, user):
-    """Mess reps may only change their own room's expenses in the active billing month."""
+def _closed_session_or_period_error(expense, user):
+    """
+    Permanent historical protection (Section 6):
+    Once a mess room session is closed, its historical expense records become permanently read-only
+    for EVERYONE — including Admin and Mess Representatives.
+    """
+    active_sess = get_current_active_session()
+    exp_session_id = expense.get("session_id")
+
+    if exp_session_id:
+        sess_doc = mongo.db.mess_sessions.find_one({"session_id": exp_session_id})
+        if sess_doc and sess_doc.get("status") != "active":
+            return error_response(
+                f"Historical records are permanently read-only: Session '{exp_session_id}' is closed. No one (including Admin) can edit or delete historical expenses.",
+                403
+            )
+        if active_sess and exp_session_id != active_sess.get("session_id"):
+            return error_response(
+                f"Historical records are permanently read-only: Session '{exp_session_id}' is not the currently active session.",
+                403
+            )
+    else:
+        # Legacy records without session_id from a past period or another room are also immutable
+        if expense.get("billing_period") != get_current_billing_period():
+            return error_response(
+                "Historical records are permanently read-only: Expenses from a closed billing period cannot be edited or deleted.",
+                403
+            )
+        if active_sess and int(expense.get("room_number", -1)) != int(active_sess.get("room_number", -2)):
+            return error_response(
+                "Historical records are permanently read-only: Expenses from a previous room session cannot be edited or deleted.",
+                403
+            )
+
+    if user["role"] == "mess_representative" and int(expense["room_number"]) != int(user["assigned_room"]):
+        return error_response("Unauthorized to modify expenses of another room.", 403)
+
     frozen = _frozen_period_error(expense.get("billing_period"))
     if frozen:
         return frozen
-    if user["role"] != "mess_representative":
-        return None
-    if int(expense["room_number"]) != int(user["assigned_room"]):
-        return error_response("Unauthorized to modify expenses of another room.", 403)
-    if expense.get("billing_period") != get_current_billing_period():
-        return error_response("Expenses from a closed billing period can only be corrected by the Admin.", 403)
+
     return None
+
+def _closed_period_error(expense, user):
+    """Backward-compatible wrapper enforcing permanent closed-session immutability."""
+    return _closed_session_or_period_error(expense, user)
 
 expenses_bp = Blueprint("expenses", __name__)
 
@@ -116,13 +156,23 @@ def add_expense():
                 403
             )
 
+    process_pending_monthly_rotation()
+    active_sess = ensure_active_session_exists()
     active_room = get_current_active_room_info()
-    current_period = get_current_billing_period()
+    current_period = active_sess["billing_period"] if active_sess else get_current_billing_period()
 
     data_payload = request.form if request.form else (request.get_json(silent=True) or {})
 
+    # Reject explicit closed/non-active session targeting
+    req_session_id = str(data_payload.get("session_id") or "").strip()
+    if req_session_id and active_sess and req_session_id != active_sess["session_id"]:
+        return error_response(
+            f"Rejected: Session '{req_session_id}' is closed. Only the currently active session ({active_sess['session_id']}) accepts new expenses.",
+            403
+        )
+
     if user["role"] == "admin":
-        raw_room = data_payload.get("room_number") or (active_room.get("room_number") if active_room else None)
+        raw_room = data_payload.get("room_number") or (active_sess.get("room_number") if active_sess else (active_room.get("room_number") if active_room else None))
         if not raw_room:
             return error_response("Room number required.", 400)
         try:
@@ -131,10 +181,17 @@ def add_expense():
             return error_response("Invalid room number.", 400)
         if not mongo.db.rooms.find_one({"room_number": room_number}):
             return error_response(f"Room {room_number} does not exist in mess room registry.", 400)
+        if active_sess and room_number != int(active_sess["room_number"]):
+            return error_response(
+                f"Rejected: Only the currently active mess room session (Room {active_sess['room_number']}, Session {active_sess['session_id']}) accepts new expenses.",
+                403
+            )
     else:
         # A mess representative always records expenses for their own (active) room;
         # a room_number in the request must not let them book costs to another room.
         room_number = int(user.get("assigned_room"))
+        if active_sess and room_number != int(active_sess["room_number"]):
+            return error_response("Unauthorized: Your room is not the currently active mess room session.", 403)
 
     expense_date_str = str(data_payload.get("expense_date", "")).strip()
     category = str(data_payload.get("category", "")).strip()
@@ -149,11 +206,16 @@ def add_expense():
     except ValueError:
         return error_response("Invalid expense date format. Expected YYYY-MM-DD.", 400)
 
-    # Server-side validation: Must belong to active billing period
+    # Server-side validation: Must belong to active billing period & active session
     if user["role"] == "admin":
-        expense_period = data_payload.get("billing_period") or exp_date.strftime("%Y-%m")
+        expense_period = str(data_payload.get("billing_period") or exp_date.strftime("%Y-%m")).strip()
         if not is_valid_period(expense_period) or not is_date_in_period(exp_date, expense_period):
             return error_response("Expense date must fall inside the given billing period (YYYY-MM).", 400)
+        if expense_period != current_period:
+            return error_response(
+                f"Rejected: Expenses can only be recorded for the active billing month ({current_period}). Closed historical months are read-only.",
+                403
+            )
     else:
         expense_period = current_period
         if not is_date_in_period(exp_date, current_period):
@@ -215,8 +277,11 @@ def add_expense():
 
     now_utc = datetime.now(timezone.utc)
     expense_doc = {
+        "session_id": active_sess["session_id"] if active_sess else None,
         "room_number": room_number,
         "billing_period": expense_period,
+        "month": exp_date.month,
+        "year": exp_date.year,
         "expense_date": expense_date_str,
         "category": category,
         "description": description,
@@ -236,6 +301,7 @@ def add_expense():
         target_type="monthly_expense",
         target_id=str(result.inserted_id),
         new_values={
+            "session_id": expense_doc["session_id"],
             "room_number": room_number,
             "period": expense_period,
             "date": expense_date_str,
@@ -248,6 +314,7 @@ def add_expense():
 
     return success_response({
         "expense_id": str(result.inserted_id),
+        "session_id": expense_doc["session_id"],
         "formatted_amount": format_inr(dec_amount)
     }, "Expense recorded successfully.", 201)
 
@@ -256,13 +323,16 @@ def add_expense():
 @require_active_mess_room(allow_admin_override=True)
 def list_expenses():
     """
-    List expenses for current active room and billing period with calculated exact totals.
-    Filter by category, search text, date, and room.
-    Admin can view 'all' periods or specific period across all rooms.
-    Mess representative sees only their own active room and billing period.
+    List expenses with strict session isolation.
+    - Mess representative sees ONLY the currently active session's expenses for their room.
+    - Admin can query `?session_id=active` (current session only), a specific `?session_id=...`,
+      or `?period=...&room_number=...` across historical/all sessions.
     """
-    active_period = get_current_billing_period()
+    process_pending_monthly_rotation()
+    active_sess = ensure_active_session_exists()
+    active_period = active_sess["billing_period"] if active_sess else get_current_billing_period()
     period = request.args.get("period") or active_period
+    session_filter = request.args.get("session_id", "").strip()
     category = request.args.get("category")
     search = request.args.get("search", "").strip()
     date_filter = request.args.get("date")
@@ -271,18 +341,24 @@ def list_expenses():
     query = {}
     user = g.current_user
     if user["role"] == "mess_representative":
+        query["session_id"] = active_sess["session_id"]
         query["room_number"] = int(user["assigned_room"])
-        query["billing_period"] = active_period
         period = active_period
     else:
         # Admin
-        if period and period != "all":
-            query["billing_period"] = period
-        if room_filter and room_filter != "all":
-            try:
-                query["room_number"] = int(room_filter)
-            except ValueError:
-                pass
+        if session_filter == "active":
+            query["session_id"] = active_sess["session_id"]
+            period = active_period
+        elif session_filter:
+            query["session_id"] = session_filter
+        else:
+            if period and period != "all":
+                query["billing_period"] = period
+            if room_filter and room_filter != "all":
+                try:
+                    query["room_number"] = int(room_filter)
+                except ValueError:
+                    pass
 
     if category and category != "all":
         query["category"] = category
@@ -293,6 +369,14 @@ def list_expenses():
         query["description"] = {"$regex": re.escape(search), "$options": "i"}
 
     expenses = list(mongo.db.monthly_expenses.find(query).sort("expense_date", -1))
+
+    # Build session status lookup so UI knows which rows belong to closed read-only sessions
+    session_ids = {e.get("session_id") for e in expenses if e.get("session_id")}
+    closed_session_ids = set()
+    if session_ids:
+        for s in mongo.db.mess_sessions.find({"session_id": {"$in": list(session_ids)}}, {"session_id": 1, "status": 1}):
+            if s.get("status") != "active":
+                closed_session_ids.add(s["session_id"])
 
     # Exact decimal aggregations
     total_amount = Decimal("0.00")
@@ -316,6 +400,12 @@ def list_expenses():
         if exp.get("attachment"):
             uploaded_bills_count += 1
 
+        exp_sid = exp.get("session_id")
+        is_closed = (exp_sid in closed_session_ids) or (
+            not exp_sid and (exp.get("billing_period") != active_period or int(exp.get("room_number", -1)) != int(active_sess["room_number"]))
+        )
+        exp["is_read_only"] = bool(is_closed or is_period_frozen(exp.get("billing_period")))
+
     serialized_cat_totals = {k: float(v) for k, v in category_totals.items()}
     serialized_monthly_totals = {k: float(v) for k, v in monthly_totals.items()}
     serialized_room_totals = {k: float(v) for k, v in room_totals.items()}
@@ -328,6 +418,7 @@ def list_expenses():
         "expenses": expenses,
         "summary": {
             "billing_period": period,
+            "session_id": active_sess["session_id"] if (user["role"] == "mess_representative" or session_filter == "active") else (session_filter or None),
             "total_entries": len(expenses),
             "uploaded_bills_count": uploaded_bills_count,
             "total_amount": float(total_amount),
@@ -338,6 +429,7 @@ def list_expenses():
             "available_periods": distinct_periods,
             "available_rooms": distinct_rooms,
             "active_billing_period": active_period,
+            "active_session": enrich_session(active_sess),
             "report_window_days_before_end": get_report_window_days()
         }
     })

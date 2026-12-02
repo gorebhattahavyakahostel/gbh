@@ -184,6 +184,14 @@ export default function App() {
               }
             />
             <Route
+              path="/mess/expense-history"
+              element={
+                <ProtectedRoute allowedRoles={['mess_representative', 'admin']}>
+                  <MonthlyExpenses initialTab="history" />
+                </ProtectedRoute>
+              }
+            />
+            <Route
               path="/mess/bill-split"
               element={
                 <ProtectedRoute allowedRoles={['mess_representative', 'admin']}>
@@ -262,6 +270,14 @@ export default function App() {
               element={
                 <ProtectedRoute allowedRoles={['admin']}>
                   <AdminExpenses />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/expense-history"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminExpenses initialTab="history" />
                 </ProtectedRoute>
               }
             />
