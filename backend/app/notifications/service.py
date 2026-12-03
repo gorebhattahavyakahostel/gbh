@@ -283,6 +283,7 @@ def send_email(to_email: str, subject: str, html_body: str, text_body: str = Non
 
 def get_base_email_template(title: str, content_html: str) -> str:
     """Return standard responsive branded GBH email template."""
+    portal_url = esc((Config.FRONTEND_URL or "https://gbh-bqq.pages.dev").rstrip("/") + "/")
     return f"""
     <!DOCTYPE html>
     <html>
@@ -310,6 +311,11 @@ def get_base_email_template(title: str, content_html: str) -> str:
           {content_html}
         </div>
         <div class="footer">
+          <div style="margin-bottom: 10px;">
+            <a href="{portal_url}" style="background-color: #2563eb; color: #ffffff; padding: 8px 18px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block; font-size: 12px;">
+              Open GBH Portal ({portal_url})
+            </a>
+          </div>
           &copy; {datetime.now().year} GBH — Hostel Mess Management System. Confidential & Automated Notification.
         </div>
       </div>
