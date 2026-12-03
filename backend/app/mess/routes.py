@@ -13,6 +13,7 @@ from app.rotations.session_service import (
     get_rotation_config,
     enrich_session,
     process_pending_monthly_rotation,
+    active_session_reduction_filter,
 )
 
 mess_bp = Blueprint("mess", __name__)
@@ -39,7 +40,7 @@ def get_mess_dashboard():
     
     red_query = {"billing_period": current_period}
     if active_sess_id:
-        red_query["mess_session_id"] = active_sess_id
+        red_query.update(active_session_reduction_filter(active_sess))
     elif room_no_int:
         red_query["mess_room_number"] = room_no_int
 

@@ -329,9 +329,10 @@ def generate_monthly_archive_pdf(period: str) -> tuple[bytes, dict]:
             Paragraph("", total_txt_style),
             Paragraph(f"{data['bill_data'].get('total_student_days', 0)}d", total_txt_style),
             Paragraph("", total_txt_style),
-            Paragraph(f"Rs. {bill_summary.get('sum_mess_bills', 0):,.0f}", total_txt_style),
+            # Same totals as the official sheet and the bill pages: unrounded bills (= expenses) + rent
+            Paragraph(f"Rs. {bill_summary.get('sheet_mess_total', bill_summary.get('sum_mess_bills', 0)):,.0f}", total_txt_style),
             Paragraph(f"Rs. {bill_summary.get('sum_rent_bills', 0):,.0f}", total_txt_style),
-            Paragraph(f"Rs. {bill_summary.get('grand_total_payable', 0):,.0f}", total_txt_style),
+            Paragraph(f"Rs. {bill_summary.get('sheet_grand_total', bill_summary.get('grand_total_payable', 0)):,.0f}", total_txt_style),
         ])
         t_st = Table(st_rows, colWidths=[24, 72, 118, 36, 42, 40, 62, 54, 75], repeatRows=1)
         t_st.setStyle(_standard_table_style(has_total_row=True))

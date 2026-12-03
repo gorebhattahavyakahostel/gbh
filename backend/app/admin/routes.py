@@ -19,6 +19,7 @@ from app.rotations.session_service import (
     get_next_room_in_sequence,
     get_rotation_config,
     process_pending_monthly_rotation,
+    active_session_reduction_filter,
 )
 
 import re
@@ -45,7 +46,7 @@ def get_admin_dashboard():
 
     active_red_query = {"billing_period": current_period}
     if active_sess_id:
-        active_red_query["mess_session_id"] = active_sess_id
+        active_red_query.update(active_session_reduction_filter(active_sess))
     elif active_room_no:
         active_red_query["mess_room_number"] = active_room_no
 

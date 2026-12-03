@@ -136,6 +136,21 @@ def get_current_active_session():
     return mongo.db.mess_sessions.find_one({"status": "active"}, sort=[("started_at", -1)])
 
 
+def active_session_reduction_filter(active_sess: dict) -> dict:
+    """
+    Reductions the active mess room handles: those submitted during its session, plus
+    requests from the same billing month that no other room will ever see again: ones
+    submitted before sessions existed (no mess_session_id) and ones still pending from an
+    earlier session of the month (e.g. after a mid-month manual assignment).
+    """
+    period = active_sess["billing_period"]
+    return {"$or": [
+        {"mess_session_id": active_sess["session_id"]},
+        {"billing_period": period, "mess_session_id": {"$in": [None]}},
+        {"billing_period": period, "status": "pending"},
+    ]}
+
+
 def _session_expense_stats(session_id: str) -> dict:
     """Compute exact expense entry count and total amount for a session."""
     exps = list(mongo.db.monthly_expenses.find({"session_id": session_id}, {"amount": 1, "attachment": 1}))
@@ -502,10 +517,17 @@ def process_pending_monthly_rotation(reference_period: str = None, allow_retry_f
                 if existing_lock and existing_lock.get("status") == "completed":
                     p = target_period
                     continue
-                if existing_lock and existing_lock.get("status") in ("failed", "no_next_room") and allow_retry_failed:
+                # A lock still "processing" long after it started was left by a crash/restart
+                # mid-rotation; without this the month could never rotate again.
+                started = existing_lock.get("started_at") if existing_lock else None
+                if started is not None and started.tzinfo is None:
+                    started = started.replace(tzinfo=timezone.utc)
+                stale = (existing_lock and existing_lock.get("status") == "processing"
+                         and started is not None and (now_utc - started).total_seconds() > 600)
+                if existing_lock and (stale or (existing_lock.get("status") in ("failed", "no_next_room") and allow_retry_failed)):
                     mongo.db.monthly_rotation_locks.update_one(
                         {"_id": lock_id},
-                        {"$set": {"status": "processing", "retried_at": now_utc}}
+                        {"$set": {"status": "processing", "started_at": now_utc, "retried_at": now_utc}}
                     )
                     acquired = True
                 else:

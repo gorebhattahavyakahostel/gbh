@@ -279,16 +279,15 @@ def external_scheduler_tick():
         if not hmac.compare_digest(provided_secret, configured_secret):
             return error_response("Unauthorized: Invalid scheduler secret.", 401)
     else:
-        # Allow authenticated Admin fallback ONLY when Bearer JWT verifies as admin
-        auth_header = request.headers.get("Authorization", "")
-        if not auth_header.startswith("Bearer "):
+        # Admin fallback: run the same checks as every other Admin endpoint (account still
+        # active, role from the database, token not revoked by a password change). Decoding the
+        # token alone accepted tokens of deactivated admins and revoked sessions.
+        if not request.headers.get("Authorization", "").startswith("Bearer "):
             return error_response("Unauthorized: Missing X-Scheduler-Secret or Admin Bearer token.", 401)
-        from app.common.security import decode_jwt_token
-        token = auth_header.split(" ", 1)[1].strip()
-        payload = decode_jwt_token(token)
-        if not payload or payload.get("role") != "admin":
-            return error_response("Forbidden: Administrator privileges required.", 403)
-        triggered_by = payload.get("email", "admin")
+        denied = jwt_required(roles_required("admin")(lambda: None))()
+        if denied is not None:
+            return denied
+        triggered_by = g.current_user["email"]
 
     data = request.get_json(silent=True) or {}
     target_period = (data.get("target_period") or "").strip() or None
