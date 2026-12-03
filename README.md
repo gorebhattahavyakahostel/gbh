@@ -82,6 +82,12 @@ The Vite dev server proxies `/api` to `http://127.0.0.1:5000`. If you run the ba
 
 ## Default Seed Accounts (For Testing & Demo)
 
+> **Security:** these passwords are public. They are only created for in-memory/DEBUG demo
+> databases (or with `SEED_DEMO_DATA=true`). A new production database gets its first Admin
+> password from `ADMIN_INITIAL_PASSWORD` (or a random one written once to the server log).
+> If an older production database still has any of these accounts, change their passwords or
+> delete them.
+
 | Role | Email | Password | Details |
 |---|---|---|---|
 | **Admin (Warden)** | `admin@gbh.local` | `Admin@GBH2026!` | Master administrative authority |

@@ -12,16 +12,27 @@ else:
 class Config:
     PORT = int(os.environ.get("PORT", 5000))
     DEBUG = os.environ.get("DEBUG", "False").lower() in ("true", "1", "yes")
+    # The fallbacks are public (this repository is public): with them anyone can sign a valid
+    # Admin login token. create_app() refuses to start in production while they are in use.
     SECRET_KEY = os.environ.get("SECRET_KEY", "fallback_gbh_insecure_key")
     JWT_SECRET_KEY = os.environ.get("JWT_SECRET_KEY", "fallback_gbh_jwt_key")
+    INSECURE_DEFAULT_SECRETS = {"fallback_gbh_insecure_key", "fallback_gbh_jwt_key", "", "change_me", "changeme"}
     JWT_EXPIRY = timedelta(hours=int(os.environ.get("JWT_EXPIRY_HOURS", 24)))
     
     # MongoDB
     MONGO_URI = os.environ.get("MONGO_URI", "mongodb://localhost:27017/gbh_db")
     MONGO_DB_NAME = os.environ.get("MONGO_DB_NAME", "gbh_db")
     # When MongoDB is unreachable at startup, fall back to an in-memory mongomock database
-    # (handy for local demos, but nothing is persisted). Set to False in production.
-    MONGO_ALLOW_MOCK_FALLBACK = os.environ.get("MONGO_ALLOW_MOCK_FALLBACK", "True").lower() in ("true", "1", "yes")
+    # (handy for local demos, but nothing is persisted). Off unless DEBUG or explicitly enabled:
+    # in production a Mongo outage silently served an empty database seeded with the public
+    # demo Admin password, so anyone could log in as Admin.
+    MONGO_ALLOW_MOCK_FALLBACK = os.environ.get("MONGO_ALLOW_MOCK_FALLBACK", str(DEBUG)).lower() in ("true", "1", "yes")
+    # Demo accounts/expenses with published passwords on a brand-new install: default only for
+    # in-memory or DEBUG databases. Set SEED_DEMO_DATA=true/false to force either way.
+    SEED_DEMO_DATA = os.environ.get("SEED_DEMO_DATA")
+    # Password for the first Admin account of a brand-new production database. If unset, a
+    # random one is generated and written once to the server log.
+    ADMIN_INITIAL_PASSWORD = os.environ.get("ADMIN_INITIAL_PASSWORD", "")
     # Use an in-memory database without attempting a real connection (automated tests).
     USE_MOCK_DB = False
     

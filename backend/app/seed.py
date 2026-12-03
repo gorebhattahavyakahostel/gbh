@@ -1,3 +1,5 @@
+import logging
+import secrets
 from datetime import datetime, timezone
 from app.config import Config
 from app.extensions import mongo
@@ -145,11 +147,23 @@ def seed_database():
             }}
         )
 
-    # 3. Bootstrap an Admin account only when no admin exists at all
+    # 3. Bootstrap an Admin account only when no admin exists at all. The demo password is
+    #    published (README, public repo), so a real database gets ADMIN_INITIAL_PASSWORD or a
+    #    random password written once to the server log.
     if db.users.count_documents({"role": "admin"}) == 0 and not db.users.find_one({"email": "admin@gbh.local"}):
+        if Config.ADMIN_INITIAL_PASSWORD:
+            admin_password = Config.ADMIN_INITIAL_PASSWORD
+        elif _demo_data_enabled():
+            admin_password = "Admin@GBH2026!"
+        else:
+            admin_password = secrets.token_urlsafe(12) + "Aa1!"
+            logging.getLogger(__name__).warning(
+                "Created the first Admin account admin@gbh.local with password %s - log in and change it now.",
+                admin_password,
+            )
         db.users.insert_one({
             "email": "admin@gbh.local",
-            "password_hash": hash_password("Admin@GBH2026!"),
+            "password_hash": hash_password(admin_password),
             "role": "admin",
             "name": "Hostel Warden (Admin)",
             "is_active": True,
@@ -160,7 +174,8 @@ def seed_database():
     # 4. Demo data for a brand-new installation. Re-creating it on every start resurrected
     #    deleted demo accounts (with their published passwords), and re-seeding expenses
     #    "whenever the collection is empty" would bring fake bills back after a Storage purge.
-    if is_fresh_install:
+    #    Only for demo/test databases: on a real one these were accounts with public passwords.
+    if is_fresh_install and _demo_data_enabled():
         _seed_demo_accounts(db, now_utc)
         _seed_sample_expenses(db, now_utc)
 
@@ -178,6 +193,13 @@ def seed_database():
     from app.rotations.session_service import reconcile_legacy_sessions_and_periods, process_pending_monthly_rotation
     reconcile_legacy_sessions_and_periods()
     process_pending_monthly_rotation()
+
+def _demo_data_enabled() -> bool:
+    """Demo accounts (published passwords) only on in-memory or DEBUG databases unless forced."""
+    if Config.SEED_DEMO_DATA is not None and str(Config.SEED_DEMO_DATA).strip() != "":
+        return str(Config.SEED_DEMO_DATA).strip().lower() in ("true", "1", "yes")
+    return bool(mongo.is_mock or Config.DEBUG)
+
 
 def _seed_demo_accounts(db, now_utc):
     # Active Mess Representative for Room 206
