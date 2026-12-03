@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { FileText, Download } from 'lucide-react';
 import api from '../../api/client';
 import ReportWindowNotice from '../../components/common/ReportWindowNotice';
+import MonthlyArchivesSection from '../../components/MonthlyArchivesSection';
 import { currentMonthISO } from '../../utils/date';
 
 export default function AdminReports() {
@@ -131,6 +132,9 @@ export default function AdminReports() {
           </button>
         </div>
       </div>
+
+      {/* Automated Monthly Reports & Google Drive Archives */}
+      <MonthlyArchivesSection />
     </div>
   );
 }

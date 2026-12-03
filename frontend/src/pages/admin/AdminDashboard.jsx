@@ -6,6 +6,7 @@ import {
 import api from '../../api/client';
 import StatCard from '../../components/common/StatCard';
 import StatusBadge from '../../components/common/StatusBadge';
+import MonthlyArchivesSection from '../../components/MonthlyArchivesSection';
 import { formatMonthYear, formatDateTime } from '../../utils/dateFormat';
 
 export default function AdminDashboard() {
@@ -190,6 +191,9 @@ export default function AdminDashboard() {
           color="rose"
         />
       </div>
+
+      {/* Monthly Reports & Google Drive Archives */}
+      <MonthlyArchivesSection compact={true} />
 
       {/* Recent Audit Activities */}
       <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">

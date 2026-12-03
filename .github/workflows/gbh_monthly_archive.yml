@@ -1,0 +1,81 @@
+name: GBH Automated Monthly Report & Drive Archive Scheduler
+
+on:
+  schedule:
+    # 00:30 UTC == 06:00 AM IST (Asia/Kolkata, UTC+05:30).
+    # Primary monthly generation runs on the 1st of every month at 6:00 AM IST;
+    # daily 6:00 AM IST sweeps handle 24h reminders, 5-day auto-release on the 6th,
+    # backend cold-start recovery, and transient Drive upload retries.
+    - cron: "30 0 1 * *"
+    - cron: "30 0 * * *"
+  workflow_dispatch:
+    inputs:
+      target_period:
+        description: "Optional YYYY-MM reporting month override (leave empty for automatic previous month)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  trigger-monthly-archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Validate required GitHub Secrets
+        env:
+          GBH_BACKEND_URL: ${{ secrets.GBH_BACKEND_URL }}
+          GBH_SCHEDULER_SECRET: ${{ secrets.GBH_SCHEDULER_SECRET }}
+        run: |
+          if [ -z "$GBH_BACKEND_URL" ] || [ -z "$GBH_SCHEDULER_SECRET" ]; then
+            echo "Error: GBH_BACKEND_URL and GBH_SCHEDULER_SECRET repository secrets must be configured."
+            exit 1
+          fi
+
+      - name: Wake Render backend and wait for /api/v1/health
+        env:
+          GBH_BACKEND_URL: ${{ secrets.GBH_BACKEND_URL }}
+        run: |
+          BASE_URL="${GBH_BACKEND_URL%/}"
+          for attempt in $(seq 1 12); do
+            STATUS=$(curl -s -o /tmp/health.json -w "%{http_code}" --max-time 25 "${BASE_URL}/api/v1/health" || echo "000")
+            echo "Health probe attempt ${attempt}: HTTP ${STATUS}"
+            if [ "$STATUS" = "200" ]; then
+              cat /tmp/health.json
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "Backend did not reach HTTP 200 within wake-up window."
+          exit 1
+
+      - name: Execute idempotent monthly archive scheduler tick
+        env:
+          GBH_BACKEND_URL: ${{ secrets.GBH_BACKEND_URL }}
+          GBH_SCHEDULER_SECRET: ${{ secrets.GBH_SCHEDULER_SECRET }}
+          TARGET_PERIOD: ${{ github.event.inputs.target_period }}
+        run: |
+          BASE_URL="${GBH_BACKEND_URL%/}"
+          if [ -n "$TARGET_PERIOD" ]; then
+            PAYLOAD="{\"target_period\": \"${TARGET_PERIOD}\"}"
+          else
+            PAYLOAD="{}"
+          fi
+
+          for attempt in 1 2 3; do
+            RESP=$(curl -s -w "\n%{http_code}" --max-time 90 \
+              -X POST "${BASE_URL}/api/v1/monthly-archives/scheduler/tick" \
+              -H "Content-Type: application/json" \
+              -H "X-Scheduler-Secret: ${GBH_SCHEDULER_SECRET}" \
+              -d "${PAYLOAD}")
+            BODY=$(echo "$RESP" | sed '$d')
+            CODE=$(echo "$RESP" | tail -n1)
+            echo "Scheduler tick attempt ${attempt}: HTTP ${CODE}"
+            echo "$BODY"
+            if [ "$CODE" = "200" ]; then
+              exit 0
+            fi
+            sleep 10
+          done
+          exit 1

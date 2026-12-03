@@ -64,6 +64,12 @@ def init_indexes():
     # Frozen bills of months already sent to students: one per month
     db.bill_snapshots.create_index("period", unique=True)
 
+    # Monthly Institutional Archive Reports (one unique report per reporting year/month & period)
+    db.monthly_archive_reports.create_index([("year", 1), ("month", 1)], unique=True)
+    db.monthly_archive_reports.create_index("period", unique=True)
+    db.monthly_archive_reports.create_index("status")
+    db.monthly_archive_reports.create_index("approval_deadline_at")
+
     # Audit & OTP
     db.audit_logs.create_index([("timestamp", -1)])
     db.otp_verifications.create_index("session_id")

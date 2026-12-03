@@ -30,6 +30,22 @@ services:
         generateValue: true
       - key: BREVO_API_KEY
         sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: SCHEDULER_SECRET
+        generateValue: true
+      - key: MONTHLY_ARCHIVE_APPROVAL_DAYS
+        value: "5"
+      - key: GOOGLE_DRIVE_ENABLED
+        value: "false"
+      - key: GOOGLE_DRIVE_FOLDER_NAME
+        value: GBH_INSTITUTIONAL_ARCHIVE
+      - key: GOOGLE_DRIVE_PARENT_FOLDER_ID
+        sync: false
+      - key: GOOGLE_DRIVE_SHARED_DRIVE_ID
+        sync: false
+      - key: GOOGLE_SERVICE_ACCOUNT_JSON_B64
+        sync: false
 
   # Frontend React SPA Static Site
   - type: web

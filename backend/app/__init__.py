@@ -36,6 +36,7 @@ def create_app(config_class=Config):
     from app.rooms.routes import rooms_bp
     from app.rotations.routes import rotations_bp
     from app.reports.routes import reports_bp
+    from app.reports.archive_routes import monthly_archives_bp
     from app.mess.routes import mess_bp
     from app.admin.routes import admin_bp
     from app.admin.storage_routes import storage_bp
@@ -50,6 +51,7 @@ def create_app(config_class=Config):
     app.register_blueprint(rooms_bp, url_prefix="/api/v1/rooms")
     app.register_blueprint(rotations_bp, url_prefix="/api/v1/rotations")
     app.register_blueprint(reports_bp, url_prefix="/api/v1/reports")
+    app.register_blueprint(monthly_archives_bp, url_prefix="/api/v1/monthly-archives")
     app.register_blueprint(mess_bp, url_prefix="/api/v1/mess")
     app.register_blueprint(admin_bp, url_prefix="/api/v1/admin")
     app.register_blueprint(storage_bp, url_prefix="/api/v1/admin/storage")

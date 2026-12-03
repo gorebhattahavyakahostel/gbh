@@ -68,3 +68,22 @@ class Config:
     CORS_ORIGIN = os.environ.get("CORS_ORIGIN", "*")
     # Base URL used in activation links e-mailed to students
     FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:5173")
+
+    # External Scheduler & Automated Monthly PDF Archiving (Google Drive)
+    SCHEDULER_SECRET = os.environ.get("SCHEDULER_SECRET", "")
+    MONTHLY_ARCHIVE_APPROVAL_DAYS = int(os.environ.get("MONTHLY_ARCHIVE_APPROVAL_DAYS", 5))
+    MONTHLY_ARCHIVE_REMINDER_HOURS = int(os.environ.get("MONTHLY_ARCHIVE_REMINDER_HOURS", 24))
+    MONTHLY_ARCHIVE_MAX_UPLOAD_RETRIES = int(os.environ.get("MONTHLY_ARCHIVE_MAX_UPLOAD_RETRIES", 3))
+
+    # Google Drive Integration (Service Account JSON or Institutional OAuth2 Refresh Token)
+    GOOGLE_DRIVE_ENABLED = os.environ.get("GOOGLE_DRIVE_ENABLED", "False").lower() in ("true", "1", "yes")
+    GOOGLE_DRIVE_FOLDER_NAME = os.environ.get("GOOGLE_DRIVE_FOLDER_NAME", "GBH_INSTITUTIONAL_ARCHIVE")
+    GOOGLE_DRIVE_PARENT_FOLDER_ID = os.environ.get("GOOGLE_DRIVE_PARENT_FOLDER_ID", "")
+    GOOGLE_DRIVE_SHARED_DRIVE_ID = os.environ.get("GOOGLE_DRIVE_SHARED_DRIVE_ID", "")
+    GOOGLE_SERVICE_ACCOUNT_JSON = os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON", "")
+    GOOGLE_SERVICE_ACCOUNT_JSON_B64 = os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON_B64", "")
+    GOOGLE_SERVICE_ACCOUNT_EMAIL = os.environ.get("GOOGLE_SERVICE_ACCOUNT_EMAIL", "")
+    GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY = os.environ.get("GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY", "")
+    GOOGLE_OAUTH_CLIENT_ID = os.environ.get("GOOGLE_OAUTH_CLIENT_ID", "")
+    GOOGLE_OAUTH_CLIENT_SECRET = os.environ.get("GOOGLE_OAUTH_CLIENT_SECRET", "")
+    GOOGLE_OAUTH_REFRESH_TOKEN = os.environ.get("GOOGLE_OAUTH_REFRESH_TOKEN", "")
