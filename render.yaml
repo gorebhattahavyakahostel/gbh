@@ -24,6 +24,13 @@ services:
         sync: false
       - key: MONGO_DB_NAME
         value: gbh_db
+      # Never serve an empty in-memory database (with demo logins) if MongoDB is unreachable
+      - key: MONGO_ALLOW_MOCK_FALLBACK
+        value: "false"
+      - key: SEED_DEMO_DATA
+        value: "false"
+      - key: ADMIN_INITIAL_PASSWORD
+        sync: false
       - key: SECRET_KEY
         generateValue: true
       - key: JWT_SECRET_KEY

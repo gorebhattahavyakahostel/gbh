@@ -9,10 +9,24 @@ def create_app(config_class=Config):
     app = Flask(__name__)
     app.config.from_object(config_class)
 
-    # Initialize CORS (CORS_ORIGIN may be "*" or a comma-separated list of origins)
+    # Never run in production with the public fallback secrets: anyone could forge Admin tokens
+    is_dev = app.config.get("TESTING") or app.config.get("DEBUG") or app.config.get("USE_MOCK_DB")
+    # Also rejects the .env.example placeholders ("change_this_...") copied without editing
+    weak = [k for k in ("SECRET_KEY", "JWT_SECRET_KEY")
+            if (app.config.get(k) or "") in Config.INSECURE_DEFAULT_SECRETS
+            or (app.config.get(k) or "").lower().startswith("change")]
+    if weak and not is_dev:
+        raise RuntimeError(
+            f"Refusing to start: {', '.join(weak)} not set. Set them to long random values in the "
+            "server environment (e.g. Render > Environment); the built-in fallbacks are public."
+        )
+
+    # Initialize CORS (CORS_ORIGIN may be "*" or a comma-separated list of origins).
+    # Logins use a Bearer token, not cookies, so credentialed CORS is not needed (and with "*"
+    # it would let any website make cookie-authenticated calls if cookies were ever added).
     cors_setting = (app.config.get("CORS_ORIGIN") or "*").strip()
     cors_origins = "*" if cors_setting == "*" else [o.strip() for o in cors_setting.split(",") if o.strip()]
-    CORS(app, resources={r"/api/*": {"origins": cors_origins}}, supports_credentials=True)
+    CORS(app, resources={r"/api/*": {"origins": cors_origins}}, supports_credentials=False)
 
     # Initialize DB
     mongo.init_app(app)

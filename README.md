@@ -48,10 +48,11 @@ pip install -r requirements.txt
 cp .env.example .env
 python run.py
 ```
-The backend server runs on `http://127.0.0.1:5000`. On first launch (empty database), it seeds all 19 rooms, the demo accounts below, and settings. Later restarts never overwrite live data such as the active room.
+The backend server runs on `http://127.0.0.1:5000`. On first launch (empty database), it seeds all 19 rooms, the first Admin account and settings (plus demo accounts on a demo database, see below). Later restarts never overwrite live data such as the active room.
 
+- **Secrets:** set `SECRET_KEY` and `JWT_SECRET_KEY` in `.env` to long random values. With `DEBUG=False` the server refuses to start without them.
 - **No SMTP configured?** Leave `SMTP_HOST` empty and every e-mail (OTPs, activation links) is printed to the backend console instead.
-- **No MongoDB running?** With `MONGO_ALLOW_MOCK_FALLBACK=True` the server falls back to an in-memory database (nothing is saved). Set it to `False` in production.
+- **No MongoDB running?** With `MONGO_ALLOW_MOCK_FALLBACK=True` (or `DEBUG=True`) the server falls back to an in-memory database (nothing is saved). It is off by default and must stay off in production.
 
 ### 3. Frontend Setup
 ```bash
@@ -80,15 +81,34 @@ The Vite dev server proxies `/api` to `http://127.0.0.1:5000`. If you run the ba
 
 ---
 
-## Default Seed Accounts (For Testing & Demo)
+## First Login & Demo Accounts
 
-| Role | Email | Password | Details |
-|---|---|---|---|
-| **Admin (Warden)** | `admin@gbh.local` | `Admin@GBH2026!` | Master administrative authority |
-| **Active Mess Rep** | `rep206@gbh.local` | `MessRep@206!` | Representative for currently active Room 206 |
-| **Inactive Mess Rep** | `rep205@gbh.local` | `MessRep@205!` | Inactive room (blocked from operations) |
-| **Student 1** | `aarav.sharma@gbh.local` | `Student@GBH001!` | Resides in Room 206 (eligible for dual-OTP) |
-| **Student 2** | `rohan.verma@gbh.local` | `Student@GBH002!` | Resides in Room 206 (eligible for dual-OTP) |
+No password is written anywhere in this repository: it is public, so any password in it would
+be usable by anyone.
+
+**First Admin account** (`admin@gbh.local`, created on a brand-new database only):
+- Its password is taken from `ADMIN_INITIAL_PASSWORD` in `.env` / the server environment.
+- If that is not set, a random password is generated and written **once** to the backend log
+  (`Created the first Admin account admin@gbh.local with password ...`).
+- Log in and change it straight away (Profile → Change Password).
+
+**Demo accounts** are only created on a demo database: the in-memory database, `DEBUG=True`,
+or `SEED_DEMO_DATA=true`. They are never created on a production database.
+
+| Role | Email | Details |
+|---|---|---|
+| **Admin (Warden)** | `admin@gbh.local` | Master administrative authority |
+| **Active Mess Rep** | `rep206@gbh.local` | Representative for currently active Room 206 |
+| **Inactive Mess Rep** | `rep205@gbh.local` | Inactive room (blocked from operations) |
+| **Student 1** | `aarav.sharma@gbh.local` | Resides in Room 206 (eligible for dual-OTP) |
+| **Student 2** | `rohan.verma@gbh.local` | Resides in Room 206 (eligible for dual-OTP) |
+
+All demo accounts share the password set in `DEMO_PASSWORD`. If it is not set, a random one is
+generated and written once to the backend log (`Demo accounts were created with password ...`).
+
+> **Upgrading an older database?** Databases created by earlier versions may still contain these
+> accounts with passwords that were published in this README. Change those passwords (or delete
+> the demo accounts) on any server that is reachable by others.
 
 ---
 
@@ -99,7 +119,7 @@ Run the complete backend test suite:
 cd backend
 python -m pytest -v
 ```
-All 59 automated tests cover authentication, active room restrictions, inactive room blocks, reduction calendar rules, expense decimal sums, file signature checks, rotation handovers, and data privacy. `tests/test_regressions.py` guards the bugs fixed during the November 2026 review. Tests always run on an isolated in-memory database, never on the MongoDB configured in `.env`, and never send real e-mail.
+The 107 automated tests cover authentication, active room restrictions, inactive room blocks, reduction calendar rules, the real billing rules (checked against the official October 2026 mess bill), frozen bills, mess sessions and rotation, expense decimal sums, file signature checks, security configuration, and data privacy. Tests always run on an isolated in-memory database, never on the MongoDB configured in `.env`, never send real e-mail, and log in with a random password generated for each run.
 
 ---
 

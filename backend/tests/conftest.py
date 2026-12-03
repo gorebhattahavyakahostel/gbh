@@ -4,6 +4,10 @@ from app.extensions import mongo
 from app.seed import seed_database
 from app.config import Config
 from app.common.security import _rate_limit_cache
+import secrets
+
+# Demo/test accounts get a fresh random password on every run (none is written in the code)
+Config.DEMO_PASSWORD = "T" + secrets.token_urlsafe(12) + "a1!"
 
 
 class MockDBConfig(Config):
@@ -61,7 +65,7 @@ def _create_test_residents():
             "created_at": now_utc, "updated_at": now_utc,
         })
         mongo.db.users.insert_one({
-            "email": email, "password_hash": hash_password("Student@GBH2026!"),
+            "email": email, "password_hash": hash_password(Config.DEMO_PASSWORD),
             "role": "student", "student_id": student_id, "name": name, "is_active": True,
             "created_at": now_utc, "updated_at": now_utc,
         })
@@ -82,7 +86,7 @@ def client(app):
 def admin_token(client):
     res = client.post("/api/v1/auth/login", json={
         "email": "admin@gbh.local",
-        "password": "Admin@GBH2026!"
+        "password": Config.DEMO_PASSWORD
     })
     assert res.status_code == 200
     return res.get_json()["data"]["token"]
@@ -98,7 +102,7 @@ def active_rep_token(client):
     mongo.db.rooms.update_one({"room_number": 206}, {"$set": {"is_current_active": True}})
     res = client.post("/api/v1/auth/login", json={
         "email": "rep206@gbh.local",
-        "password": "MessRep@206!"
+        "password": Config.DEMO_PASSWORD
     })
     assert res.status_code == 200
     return res.get_json()["data"]["token"]
@@ -121,7 +125,7 @@ def student1_token(client):
     _rate_limit_cache.clear()
     res = client.post("/api/v1/auth/login", json={
         "email": "shrikrishna.hegde.102@gbh.local",
-        "password": "Student@GBH2026!"
+        "password": Config.DEMO_PASSWORD
     })
     assert res.status_code == 200
     return res.get_json()["data"]["token"]
@@ -132,7 +136,7 @@ def student2_token(client):
     _rate_limit_cache.clear()
     res = client.post("/api/v1/auth/login", json={
         "email": "tejas.bhat.102@gbh.local",
-        "password": "Student@GBH2026!"
+        "password": Config.DEMO_PASSWORD
     })
     assert res.status_code == 200
     return res.get_json()["data"]["token"]

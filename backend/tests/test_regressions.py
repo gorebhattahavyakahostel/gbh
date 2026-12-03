@@ -15,12 +15,12 @@ from app.config import Config
 from app.extensions import mongo, _uses_tls
 from app.seed import seed_database
 
-ADMIN = ("admin@gbh.local", "Admin@GBH2026!")
-REP206 = ("rep206@gbh.local", "MessRep@206!")
-AARAV = ("aarav.sharma@gbh.local", "Student@GBH001!")
-ROHAN = ("rohan.verma@gbh.local", "Student@GBH002!")
-KARTHIK = ("karthik.nair@gbh.local", "Student@GBH003!")
-VIKRAM = ("vikram.patel@gbh.local", "Student@GBH004!")
+ADMIN = ("admin@gbh.local", Config.DEMO_PASSWORD)
+REP206 = ("rep206@gbh.local", Config.DEMO_PASSWORD)
+AARAV = ("aarav.sharma@gbh.local", Config.DEMO_PASSWORD)
+ROHAN = ("rohan.verma@gbh.local", Config.DEMO_PASSWORD)
+KARTHIK = ("karthik.nair@gbh.local", Config.DEMO_PASSWORD)
+VIKRAM = ("vikram.patel@gbh.local", Config.DEMO_PASSWORD)
 
 
 @pytest.fixture(autouse=True)
@@ -192,7 +192,7 @@ def test_lockout_expires_instead_of_crashing(client):
 # ---------------------------------------------------------------- seeding / restarts
 
 def test_restart_does_not_undo_a_rotation(client):
-    add_mess_rep(207, "MessRep@207!")
+    add_mess_rep(207, Config.DEMO_PASSWORD)
     admin = token_for(client, *ADMIN)
     res = client.post("/api/v1/rotations/admin-direct-rotation", headers=auth(admin), json={"new_room_number": 207})
     assert res.status_code == 200
@@ -200,7 +200,7 @@ def test_restart_does_not_undo_a_rotation(client):
     seed_database()  # create_app() runs this on every boot
     assert mongo.db.rooms.count_documents({"is_current_active": True}) == 1
     assert mongo.db.rooms.find_one({"is_current_active": True})["room_number"] == 207
-    assert login(client, "rep207@gbh.local", "MessRep@207!").status_code == 200
+    assert login(client, "rep207@gbh.local", Config.DEMO_PASSWORD).status_code == 200
 
 
 def test_deleted_demo_student_is_not_recreated_on_restart(client):
@@ -347,7 +347,7 @@ def test_rotation_status_is_hidden_from_students(client):
 
 
 def test_next_room_can_start_its_own_rotation_cycle(client):
-    add_mess_rep(207, "MessRep@207!")
+    add_mess_rep(207, Config.DEMO_PASSWORD)
     rep = token_for(client, *REP206)
     admin = token_for(client, *ADMIN)
     assert client.post("/api/v1/rotations/propose", headers=auth(rep), json={"upcoming_room": 207}).status_code == 200
@@ -356,7 +356,7 @@ def test_next_room_can_start_its_own_rotation_cycle(client):
                       json={"decision": "approved", "remarks": "Accounts verified"})
     assert res.status_code == 200
 
-    rep207 = token_for(client, "rep207@gbh.local", "MessRep@207!")
+    rep207 = token_for(client, "rep207@gbh.local", Config.DEMO_PASSWORD)
     status = client.get("/api/v1/rotations/current-status", headers=auth(rep207)).get_json()["data"]
     assert status["current_active_room"] == 207
     assert status["latest_rotation"] is None  # previous room's approved cycle no longer blocks the UI

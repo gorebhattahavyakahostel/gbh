@@ -1,3 +1,4 @@
+from app.config import Config
 import pytest
 from app.extensions import mongo
 
@@ -9,7 +10,7 @@ def test_student_cannot_self_register(client):
 def test_valid_login(client):
     res = client.post("/api/v1/auth/login", json={
         "email": "admin@gbh.local",
-        "password": "Admin@GBH2026!"
+        "password": Config.DEMO_PASSWORD
     })
     assert res.status_code == 200
     data = res.get_json()["data"]

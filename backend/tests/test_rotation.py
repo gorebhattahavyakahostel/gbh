@@ -1,3 +1,4 @@
+from app.config import Config
 import pytest
 from app.extensions import mongo
 
@@ -50,7 +51,7 @@ def test_rotation_workflow(client, active_rep_token, admin_token):
     # 6. CRITICAL: Previous Room 206 representative CANNOT log in!
     res_login_blocked = client.post("/api/v1/auth/login", json={
         "email": "rep206@gbh.local",
-        "password": "MessRep@206!"
+        "password": Config.DEMO_PASSWORD
     })
     assert res_login_blocked.status_code == 403
     assert any(term in res_login_blocked.get_json()["error"].lower() for term in ["not currently active", "inactive", "deactivated"])
@@ -60,7 +61,7 @@ def test_rotation_workflow(client, active_rep_token, admin_token):
     mongo.db.users.update_one(
         {"email": "rep207@gbh.local"},
         {"$set": {
-            "password_hash": hash_password("MessRep@207!"),
+            "password_hash": hash_password(Config.DEMO_PASSWORD),
             "role": "mess_representative",
             "name": "Room 207 Representative",
             "assigned_room": 207,
@@ -71,7 +72,7 @@ def test_rotation_workflow(client, active_rep_token, admin_token):
 
     res_login_new = client.post("/api/v1/auth/login", json={
         "email": "rep207@gbh.local",
-        "password": "MessRep@207!"
+        "password": Config.DEMO_PASSWORD
     })
     assert res_login_new.status_code == 200
     token_207 = res_login_new.get_json()["data"]["token"]

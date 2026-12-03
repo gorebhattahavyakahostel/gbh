@@ -1,3 +1,4 @@
+from app.config import Config
 import pytest
 from app.extensions import mongo
 
@@ -12,7 +13,7 @@ def test_inactive_room_cannot_login(client):
     """Inactive room 205 CANNOT log in."""
     res = client.post("/api/v1/auth/login", json={
         "email": "rep205@gbh.local",
-        "password": "MessRep@205!"
+        "password": Config.DEMO_PASSWORD
     })
     assert res.status_code == 403
     err = res.get_json()["error"].lower()
