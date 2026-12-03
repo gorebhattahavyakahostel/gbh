@@ -8,7 +8,7 @@ from app.common.settings import get_min_reduction_days
 from app.bills.service import frozen_months_for_absence
 from app.audit.service import log_audit_event
 from app.notifications.service import send_email, get_base_email_template, create_in_app_notification, esc
-from app.rotations.session_service import get_current_active_session
+from app.rotations.session_service import get_current_active_session, active_session_reduction_filter
 
 reductions_bp = Blueprint("reductions", __name__)
 
@@ -276,7 +276,7 @@ def list_all_reductions():
     if user.get("role") == "mess_representative":
         active_sess = get_current_active_session()
         if active_sess:
-            query["mess_session_id"] = active_sess["session_id"]
+            query.update(active_session_reduction_filter(active_sess))
         else:
             assigned_room = int(user.get("assigned_room")) if user.get("assigned_room") else None
             if assigned_room:
