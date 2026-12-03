@@ -27,6 +27,13 @@ def test_production_refuses_to_start_with_public_fallback_secrets(monkeypatch):
         create_app(ProductionConfig)
 
 
+def test_production_refuses_the_env_example_placeholders(monkeypatch):
+    monkeypatch.setattr(ProductionConfig, "JWT_SECRET_KEY", "a-real-long-random-jwt-secret-value")
+    monkeypatch.setattr(ProductionConfig, "SECRET_KEY", "change_this_to_a_cryptographically_secure_random_string")
+    with pytest.raises(RuntimeError, match="SECRET_KEY"):
+        create_app(ProductionConfig)
+
+
 def test_demo_data_defaults_off_for_a_real_database(monkeypatch):
     from app.seed import _demo_data_enabled
     monkeypatch.setattr(Config, "DEBUG", False)
@@ -55,7 +62,7 @@ def test_new_production_database_has_no_published_passwords(real_looking_db, mon
     with caplog.at_level(logging.WARNING):
         seed_database()
     admin = real_looking_db.users.find_one({"email": "admin@gbh.local"})
-    assert admin and not verify_password(admin["password_hash"], "Admin@GBH2026!")
+    assert admin and not verify_password(admin["password_hash"], Config.DEMO_PASSWORD)
     assert "Created the first Admin account" in caplog.text
     # No demo representative/students/expenses with public passwords
     assert real_looking_db.users.count_documents({"role": {"$ne": "admin"}}) == 0

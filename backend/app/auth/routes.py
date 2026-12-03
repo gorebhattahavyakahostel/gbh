@@ -427,7 +427,7 @@ def student_forgot_password():
         admin_user = mongo.db.users.find_one({"email": alt_email, "role": "admin"})
 
     if admin_user:
-        # Route OTP to administrator's original verified contact email (e.g. shriaigal@gmail.com)
+        # Route OTP to administrator's original verified contact email
         target_email = admin_user.get("original_email")
         if not target_email and admin_user.get("student_id"):
             st = mongo.db.students.find_one({"student_id": admin_user["student_id"]})

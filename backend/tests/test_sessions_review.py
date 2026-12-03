@@ -1,3 +1,4 @@
+from app.config import Config
 """
 Regression tests for bugs found when reviewing mess sessions, monthly rotation and the
 monthly archive scheduler. Each test runs on its own freshly seeded in-memory database.
@@ -11,8 +12,8 @@ from app.extensions import mongo
 from app.rotations.session_service import get_current_active_session, next_period_str, process_pending_monthly_rotation
 from app.seed import seed_database
 
-ADMIN = ("admin@gbh.local", "Admin@GBH2026!")
-REP206 = ("rep206@gbh.local", "MessRep@206!")
+ADMIN = ("admin@gbh.local", Config.DEMO_PASSWORD)
+REP206 = ("rep206@gbh.local", Config.DEMO_PASSWORD)
 
 
 @pytest.fixture

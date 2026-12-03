@@ -30,6 +30,9 @@ class Config:
     # Demo accounts/expenses with published passwords on a brand-new install: default only for
     # in-memory or DEBUG databases. Set SEED_DEMO_DATA=true/false to force either way.
     SEED_DEMO_DATA = os.environ.get("SEED_DEMO_DATA")
+    # Password shared by all demo accounts. No password is written in the code (the repository
+    # is public): if unset, a random one is generated and written once to the server log.
+    DEMO_PASSWORD = os.environ.get("DEMO_PASSWORD", "")
     # Password for the first Admin account of a brand-new production database. If unset, a
     # random one is generated and written once to the server log.
     ADMIN_INITIAL_PASSWORD = os.environ.get("ADMIN_INITIAL_PASSWORD", "")

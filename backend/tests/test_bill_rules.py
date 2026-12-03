@@ -1,3 +1,4 @@
+from app.config import Config
 """
 The hostel's real billing rules, checked against the official October 2026 mess bill.
 
@@ -23,9 +24,9 @@ from app.common.timezone import get_current_billing_period
 from app.extensions import mongo
 from app.seed import seed_database
 
-ADMIN = ("admin@gbh.local", "Admin@GBH2026!")
-REP206 = ("rep206@gbh.local", "MessRep@206!")
-AARAV = ("aarav.sharma@gbh.local", "Student@GBH001!")
+ADMIN = ("admin@gbh.local", Config.DEMO_PASSWORD)
+REP206 = ("rep206@gbh.local", Config.DEMO_PASSWORD)
+AARAV = ("aarav.sharma@gbh.local", Config.DEMO_PASSWORD)
 
 # (room, days present, mess bill, rent) exactly as on the official October 2026 sheet, plus
 # how the student's month went. Regular students with fewer than 31 days had an absence.

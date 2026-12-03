@@ -11,8 +11,10 @@ def create_app(config_class=Config):
 
     # Never run in production with the public fallback secrets: anyone could forge Admin tokens
     is_dev = app.config.get("TESTING") or app.config.get("DEBUG") or app.config.get("USE_MOCK_DB")
+    # Also rejects the .env.example placeholders ("change_this_...") copied without editing
     weak = [k for k in ("SECRET_KEY", "JWT_SECRET_KEY")
-            if (app.config.get(k) or "") in Config.INSECURE_DEFAULT_SECRETS]
+            if (app.config.get(k) or "") in Config.INSECURE_DEFAULT_SECRETS
+            or (app.config.get(k) or "").lower().startswith("change")]
     if weak and not is_dev:
         raise RuntimeError(
             f"Refusing to start: {', '.join(weak)} not set. Set them to long random values in the "

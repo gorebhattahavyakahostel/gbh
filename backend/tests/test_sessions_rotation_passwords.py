@@ -1,3 +1,4 @@
+from app.config import Config
 import json
 from datetime import datetime, timezone
 import pytest
@@ -265,7 +266,7 @@ def test_strong_password_policy_and_authenticated_change_password(client, admin_
         "/api/v1/auth/change-password",
         headers=_auth(admin_token),
         json={
-            "current_password": "Admin@GBH2026!",
+            "current_password": Config.DEMO_PASSWORD,
             "new_password": "Mess@123",
             "confirm_password": "Mess@124",
         },
@@ -278,7 +279,7 @@ def test_strong_password_policy_and_authenticated_change_password(client, admin_
         "/api/v1/auth/change-password",
         headers=_auth(admin_token),
         json={
-            "current_password": "Admin@GBH2026!",
+            "current_password": Config.DEMO_PASSWORD,
             "new_password": "weak",
             "confirm_password": "weak",
         },
@@ -290,7 +291,7 @@ def test_strong_password_policy_and_authenticated_change_password(client, admin_
         "/api/v1/auth/change-password",
         headers=_auth(admin_token),
         json={
-            "current_password": "Admin@GBH2026!",
+            "current_password": Config.DEMO_PASSWORD,
             "new_password": "Mess@123",
             "confirm_password": "Mess@123",
         },
@@ -304,8 +305,8 @@ def test_strong_password_policy_and_authenticated_change_password(client, admin_
         headers=_auth(fresh_tok),
         json={
             "current_password": "Mess@123",
-            "new_password": "Admin@GBH2026!",
-            "confirm_password": "Admin@GBH2026!",
+            "new_password": Config.DEMO_PASSWORD,
+            "confirm_password": Config.DEMO_PASSWORD,
         },
     )
     assert r_revert.status_code == 200

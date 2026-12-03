@@ -147,14 +147,14 @@ def seed_database():
             }}
         )
 
-    # 3. Bootstrap an Admin account only when no admin exists at all. The demo password is
-    #    published (README, public repo), so a real database gets ADMIN_INITIAL_PASSWORD or a
-    #    random password written once to the server log.
+    # 3. Bootstrap an Admin account only when no admin exists at all. No password is written in
+    #    the code (the repository is public): ADMIN_INITIAL_PASSWORD, the DEMO_PASSWORD of a demo
+    #    database, or a random password written once to the server log.
     if db.users.count_documents({"role": "admin"}) == 0 and not db.users.find_one({"email": "admin@gbh.local"}):
         if Config.ADMIN_INITIAL_PASSWORD:
             admin_password = Config.ADMIN_INITIAL_PASSWORD
         elif _demo_data_enabled():
-            admin_password = "Admin@GBH2026!"
+            admin_password = _demo_password()
         else:
             admin_password = secrets.token_urlsafe(12) + "Aa1!"
             logging.getLogger(__name__).warning(
@@ -201,13 +201,33 @@ def _demo_data_enabled() -> bool:
     return bool(mongo.is_mock or Config.DEBUG)
 
 
+_generated_demo_password = None
+
+
+def _demo_password() -> str:
+    """
+    Password of the demo accounts: DEMO_PASSWORD, else one random password per process,
+    written once to the server log. Never hard-coded: this repository is public.
+    """
+    global _generated_demo_password
+    if Config.DEMO_PASSWORD:
+        return Config.DEMO_PASSWORD
+    if _generated_demo_password is None:
+        _generated_demo_password = "D" + secrets.token_urlsafe(12) + "a1!"
+        logging.getLogger(__name__).warning(
+            "Demo accounts were created with password %s (set DEMO_PASSWORD to choose one).",
+            _generated_demo_password,
+        )
+    return _generated_demo_password
+
+
 def _seed_demo_accounts(db, now_utc):
     # Active Mess Representative for Room 206
     rep_email = "rep206@gbh.local"
     if not db.users.find_one({"email": rep_email}):
         db.users.insert_one({
             "email": rep_email,
-            "password_hash": hash_password("MessRep@206!"),
+            "password_hash": hash_password(_demo_password()),
             "role": "mess_representative",
             "name": "Room 206 Representative",
             "assigned_room": 206,
@@ -231,7 +251,7 @@ def _seed_demo_accounts(db, now_utc):
     if not db.users.find_one({"email": rep_205_email}):
         db.users.insert_one({
             "email": rep_205_email,
-            "password_hash": hash_password("MessRep@205!"),
+            "password_hash": hash_password(_demo_password()),
             "role": "mess_representative",
             "name": "Room 205 Representative",
             "assigned_room": 205,
@@ -250,8 +270,7 @@ def _seed_demo_accounts(db, now_utc):
             "hostel_room_number": 206,
             "joining_date": "2026-01-10",
             "monthly_rent": to_decimal128("3500.00"),
-            "account_status": "active",
-            "password": "Student@GBH001!"
+            "account_status": "active"
         },
         {
             "student_id": "GBH-2026-002",
@@ -261,8 +280,7 @@ def _seed_demo_accounts(db, now_utc):
             "hostel_room_number": 206,
             "joining_date": "2026-01-10",
             "monthly_rent": to_decimal128("3500.00"),
-            "account_status": "active",
-            "password": "Student@GBH002!"
+            "account_status": "active"
         },
         {
             "student_id": "GBH-2026-003",
@@ -272,8 +290,7 @@ def _seed_demo_accounts(db, now_utc):
             "hostel_room_number": 102,
             "joining_date": "2026-02-01",
             "monthly_rent": to_decimal128("3200.00"),
-            "account_status": "active",
-            "password": "Student@GBH003!"
+            "account_status": "active"
         },
         {
             "student_id": "GBH-2026-004",
@@ -283,19 +300,17 @@ def _seed_demo_accounts(db, now_utc):
             "hostel_room_number": 305,
             "joining_date": "2026-02-15",
             "monthly_rent": to_decimal128("3200.00"),
-            "account_status": "active",
-            "password": "Student@GBH004!"
+            "account_status": "active"
         },
         {
             "student_id": "GBH-2026-005",
-            "name": "A S Shridatta Aigal",
-            "email": "shriaigal@gmail.com",
-            "mobile": "6363352453",
+            "name": "Demo Student Five",
+            "email": "demo.student5@gbh.local",
+            "mobile": "9812345675",
             "hostel_room_number": 206,
             "joining_date": "2026-11-01",
             "monthly_rent": to_decimal128("3500.00"),
-            "account_status": "active",
-            "password": "Student@GBH2026!"
+            "account_status": "active"
         }
     ]
 
@@ -303,7 +318,7 @@ def _seed_demo_accounts(db, now_utc):
         s_email = s["email"]
         if not db.students.find_one({"student_id": s["student_id"]}):
             doc = s.copy()
-            pwd = doc.pop("password")
+            pwd = _demo_password()
             doc["created_at"] = now_utc
             doc["updated_at"] = now_utc
             db.students.insert_one(doc)
