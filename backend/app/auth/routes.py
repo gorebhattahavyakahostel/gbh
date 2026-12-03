@@ -513,7 +513,7 @@ def student_forgot_password():
                 "activation_token_expires": now_utc + timedelta(days=3),
                 "updated_at": now_utc
             }})
-        base_url = (student.get("activation_base_url") or Config.FRONTEND_URL).rstrip("/")
+        base_url = Config.FRONTEND_URL.rstrip("/")
         send_activation_email(student["name"], email, f"{base_url}/activate?token={token}")
         return error_response(
             f"This account has not been activated yet. A fresh activation link has been e-mailed to {mask_email(email)}.",

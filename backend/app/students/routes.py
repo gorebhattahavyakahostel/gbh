@@ -267,8 +267,7 @@ def create_student():
     now_utc = datetime.now(timezone.utc)
     token = secrets.token_urlsafe(32)
     token_expires = now_utc + timedelta(days=3)
-    # Remember which frontend the creator used so re-sent activation links point to it too
-    frontend_base = (request.headers.get("Origin") or Config.FRONTEND_URL).rstrip("/")
+    frontend_base = Config.FRONTEND_URL.rstrip("/")
 
     new_student = {
         "student_id": student_id,
@@ -492,7 +491,7 @@ def update_student(student_id):
 
     if email_updated:
         token = secrets.token_urlsafe(32)
-        frontend_base = (request.headers.get("Origin") or Config.FRONTEND_URL).rstrip("/")
+        frontend_base = Config.FRONTEND_URL.rstrip("/")
         updates.update({
             "email": new_email,
             "account_status": "pending_activation",

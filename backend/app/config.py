@@ -81,7 +81,7 @@ class Config:
     
     CORS_ORIGIN = os.environ.get("CORS_ORIGIN", "*")
     # Base URL used in activation links e-mailed to students
-    FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:5173")
+    FRONTEND_URL = os.environ.get("FRONTEND_URL", "https://gbh-bqq.pages.dev")
 
     # External Scheduler & Automated Monthly PDF Archiving (Google Drive)
     SCHEDULER_SECRET = os.environ.get("SCHEDULER_SECRET", "")
