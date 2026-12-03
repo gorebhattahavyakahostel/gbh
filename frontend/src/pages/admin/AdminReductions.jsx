@@ -3,8 +3,11 @@ import { FileText, CheckCircle2, XCircle, AlertCircle, Edit, Clock } from 'lucid
 import api from '../../api/client';
 import StatusBadge from '../../components/common/StatusBadge';
 import { formatDate, formatDateRange, currentMonthISO } from '../../utils/date';
+import { formatMonthYear } from '../../utils/dateFormat';
+import useBillingPeriods from '../../hooks/useBillingPeriods';
 
 export default function AdminReductions() {
+  const { periods: availablePeriods } = useBillingPeriods();
   const [reductions, setReductions] = useState([]);
   const [statusFilter, setStatusFilter] = useState('');
   const [period, setPeriod] = useState(currentMonthISO());
@@ -128,13 +131,15 @@ export default function AdminReductions() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <input
-            type="text"
+          <select
             value={period}
             onChange={(e) => setPeriod(e.target.value)}
-            placeholder="YYYY-MM"
-            className="w-24 px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs"
-          />
+            className="px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-semibold"
+          >
+            {Array.from(new Set([period, ...availablePeriods])).sort().reverse().map((p) => (
+              <option key={p} value={p}>{formatMonthYear(p)}</option>
+            ))}
+          </select>
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}

@@ -22,10 +22,11 @@ export default function MessBillSplit() {
     const fetchPeriods = async () => {
       try {
         const res = await api.get('/bills/periods');
-        if (res.data.success && res.data.data.periods?.length > 0) {
+        const source = res.data.data.all_periods?.length ? res.data.data.all_periods : res.data.data.periods;
+        if (res.data.success && source?.length > 0) {
           const active = res.data.data.active_period;
           // The active month is selectable even before its first expense is recorded
-          setAvailablePeriods(Array.from(new Set([active, ...res.data.data.periods].filter(Boolean))).sort().reverse());
+          setAvailablePeriods(Array.from(new Set([active, ...source].filter(Boolean))).sort().reverse());
           if (active) {
             setActivePeriod(active);
             setPeriod(active);

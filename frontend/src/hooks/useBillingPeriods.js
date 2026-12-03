@@ -19,7 +19,8 @@ export default function useBillingPeriods() {
       .then((res) => {
         const data = res.data?.data || {};
         const active = data.active_period || currentMonthISO();
-        const periods = Array.from(new Set([active, ...(data.periods || [])])).sort().reverse();
+        const source = data.all_periods?.length ? data.all_periods : (data.periods || []);
+        const periods = Array.from(new Set([active, ...source])).sort().reverse();
         if (!cancelled) setState({ periods, activePeriod: active, loaded: true });
       })
       .catch(() => {

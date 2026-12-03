@@ -35,6 +35,21 @@ def get_available_bill_periods():
         periods = [active_period]
     periods = sorted(periods, reverse=True)
 
+    # All periods present anywhere in sessions, reductions, billing_periods, or expenses
+    # so Bill Split / Reductions / Reports pages can view historical months cleanly.
+    all_raw = set(periods)
+    for col, field in (
+        ("billing_periods", "period"),
+        ("mess_sessions", "billing_period"),
+        ("reductions", "billing_period"),
+    ):
+        for val in mongo.db[col].distinct(field):
+            if val and isinstance(val, str):
+                all_raw.add(val)
+    if active_period:
+        all_raw.add(active_period)
+    all_periods = sorted(all_raw, reverse=True)
+
     period_totals = {}
     for p in periods:
         exps = list(mongo.db.monthly_expenses.find({"billing_period": p}, {"amount": 1, "room_number": 1}))
@@ -49,6 +64,7 @@ def get_available_bill_periods():
 
     return success_response({
         "periods": periods,
+        "all_periods": all_periods,
         "active_period": active_period,
         "period_totals": period_totals
     })
