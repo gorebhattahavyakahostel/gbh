@@ -3,8 +3,10 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import DashboardLayout from './layouts/DashboardLayout';
+import SeoManager from './components/common/SeoManager';
 
-// Auth Pages
+// Auth & Public Pages
+import PublicHome from './pages/auth/PublicHome';
 import Login from './pages/auth/Login';
 import ActivateAccount from './pages/auth/ActivateAccount';
 import StudentForgotPassword from './pages/auth/StudentForgotPassword';
@@ -74,7 +76,7 @@ function ProtectedRoute({ children, allowedRoles }) {
 function RootRedirect() {
   const { user, loading } = useAuth();
   if (loading) return null;
-  if (!user) return <Navigate to="/login" replace />;
+  if (!user) return <PublicHome />;
   if (user.role === 'admin') return <Navigate to="/admin/dashboard" replace />;
   if (user.role === 'mess_representative') return <Navigate to="/mess/dashboard" replace />;
   return <Navigate to="/student/dashboard" replace />;
@@ -85,8 +87,10 @@ export default function App() {
     <ThemeProvider>
       <AuthProvider>
         <BrowserRouter>
+          <SeoManager />
           <Routes>
-            {/* Public Auth Routes */}
+            {/* Public Home & Auth Routes */}
+            <Route path="/" element={<RootRedirect />} />
             <Route path="/login" element={<Login />} />
             <Route path="/activate" element={<ActivateAccount />} />
             <Route path="/forgot-password" element={<StudentForgotPassword />} />
@@ -349,7 +353,7 @@ export default function App() {
             />
 
             {/* Fallback Root */}
-            <Route path="*" element={<RootRedirect />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </BrowserRouter>
       </AuthProvider>

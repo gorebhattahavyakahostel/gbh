@@ -5,7 +5,7 @@ import api from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 
-export default function Login() {
+export default function Login({ embedded = false }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -44,28 +44,22 @@ export default function Login() {
     }
   };
 
-  return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-4 relative">
-      <button
-        onClick={toggleTheme}
-        className="absolute top-6 right-6 p-2.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 shadow-xs hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-        title={theme === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Theme'}
-        aria-label="Toggle Theme"
-      >
-        {theme === 'dark' ? <Sun className="w-5 h-5 text-amber-400" /> : <Moon className="w-5 h-5" />}
-      </button>
-
-      <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-8 shadow-xl">
-        {/* Brand Header */}
-        <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-blue-600 text-white font-black text-2xl shadow-md mb-3">
-            GBH
-          </div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Gore Bhatta Havyaka Hostel</h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Hostel Mess Portal — Sign in to access your role-based dashboard
-          </p>
+  const card = (
+    <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-8 shadow-xl">
+      {/* Brand Header */}
+      <div className="text-center mb-8">
+        <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-blue-600 text-white font-black text-2xl shadow-md mb-3">
+          GBH
         </div>
+        {embedded ? (
+          <h2 className="text-2xl font-bold text-slate-900 dark:text-white">Portal Sign In</h2>
+        ) : (
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Gorebhatta Havyaka Hostel</h1>
+        )}
+        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+          Hostel Mess Portal — Sign in to access your role-based dashboard
+        </p>
+      </div>
 
         {!error && searchParams.get('expired') && (
           <div className="mb-4 p-3 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 rounded-xl text-xs text-amber-700 dark:text-amber-300 flex items-center gap-2">
@@ -143,14 +137,31 @@ export default function Login() {
           </button>
         </form>
 
-        {/* Special Mess Account Recovery Link */}
-        <div className="mt-8 text-center text-xs text-slate-500 dark:text-slate-400">
-          Mess Representative?{' '}
-          <Link to="/mess-recovery" className="font-semibold text-blue-600 dark:text-blue-400 hover:underline">
-            Recover Mess Password (Dual-Student OTP)
-          </Link>
-        </div>
+      {/* Special Mess Account Recovery Link */}
+      <div className="mt-8 text-center text-xs text-slate-500 dark:text-slate-400">
+        Mess Representative?{' '}
+        <Link to="/mess-recovery" className="font-semibold text-blue-600 dark:text-blue-400 hover:underline">
+          Recover Mess Password (Dual-Student OTP)
+        </Link>
       </div>
+    </div>
+  );
+
+  if (embedded) {
+    return card;
+  }
+
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-4 relative">
+      <button
+        onClick={toggleTheme}
+        className="absolute top-6 right-6 p-2.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 shadow-xs hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+        title={theme === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Theme'}
+        aria-label="Toggle Theme"
+      >
+        {theme === 'dark' ? <Sun className="w-5 h-5 text-amber-400" /> : <Moon className="w-5 h-5" />}
+      </button>
+      {card}
     </div>
   );
 }
