@@ -9,7 +9,7 @@ export default function StrongPasswordFields({
   onConfirmPasswordChange,
   passwordLabel = 'New Password',
   confirmLabel = 'Confirm New Password',
-  passwordPlaceholder = 'Enter strong password (e.g. Mess@123)',
+  passwordPlaceholder = 'Enter strong password',
   confirmPlaceholder = 'Re-enter new password',
   compact = false,
 }) {

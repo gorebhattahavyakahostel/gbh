@@ -94,9 +94,9 @@ def seed_database():
     if not db.settings.find_one({"key": "system_config"}):
         db.settings.insert_one({
             "key": "system_config",
-            "hostel_name": "Govt Boys Hostel (GBH)",
-            "institution_name": "Premier Engineering Institution",
-            "contact_email": "warden@gbh.local",
+            "hostel_name": "Gore Bhatta Havyaka Hostel (GBH)",
+            "institution_name": "Gore Bhatta Havyaka Hostel (GBH)",
+            "contact_email": Config.MAIL_FROM or "office@gbh-hostel.edu",
             "contact_phone": "9876543210",
             "min_reduction_days": Config.MIN_REDUCTION_DAYS,
             "report_window_days_before_end": Config.REPORT_WINDOW_DAYS_BEFORE_END,

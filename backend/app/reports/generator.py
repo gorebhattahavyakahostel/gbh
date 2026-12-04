@@ -21,7 +21,7 @@ def _room_label(room) -> str:
     """'Room 206' for a room number; other labels (e.g. 'All Rooms' for Admin exports) unchanged."""
     return f"Room {room}" if str(room).isdigit() else str(room)
 
-DEFAULT_HOSTEL_NAME = "Gorebhatta Havyaka Hostel (GBH)"
+DEFAULT_HOSTEL_NAME = "Gore Bhatta Havyaka Hostel (GBH)"
 ROYAL_BLUE = colors.HexColor('#1e40af')
 LIGHT_BLUE = colors.HexColor('#eff6ff')
 BORDER_COLOR = colors.HexColor('#cbd5e1')

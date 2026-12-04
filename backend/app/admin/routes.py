@@ -142,7 +142,7 @@ def get_settings():
         return error_response("Settings not initialized.", 500)
     # Ensure no secrets or passwords leaked
     safe_cfg = {
-        "hostel_name": cfg.get("hostel_name", "Gorebhatta Havyaka Hostel (GBH)"),
+        "hostel_name": cfg.get("hostel_name", "Gore Bhatta Havyaka Hostel (GBH)"),
         "institution_name": cfg.get("institution_name", ""),
         "contact_email": cfg.get("contact_email", ""),
         "contact_phone": cfg.get("contact_phone", ""),

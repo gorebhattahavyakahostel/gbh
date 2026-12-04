@@ -712,7 +712,7 @@ export default function AdminRooms() {
                   required
                   value={repEmail}
                   onChange={(e) => setRepEmail(e.target.value)}
-                  placeholder="rep@gbh.local"
+                  placeholder="example@gmail.com"
                   className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-xl"
                 />
               </div>

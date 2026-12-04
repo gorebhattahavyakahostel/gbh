@@ -20,7 +20,7 @@ def get_hostel_name():
     cfg = mongo.db.settings.find_one({"key": "system_config"})
     if cfg and cfg.get("hostel_name"):
         return cfg["hostel_name"]
-    return "Gorebhatta Havyaka Hostel (GBH)"
+    return "Gore Bhatta Havyaka Hostel (GBH)"
 
 @reports_bp.route("/students.pdf", methods=["GET"])
 @jwt_required

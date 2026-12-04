@@ -346,7 +346,7 @@ def export_database_pdf():
     # 1. Top Banner
     banner_data = [
         [
-            Paragraph("<b>GOREBHATTA HAVYAKA HOSTEL (GBH)</b>", styles['ArchiveBannerTitle']),
+            Paragraph("<b>GORE BHATTA HAVYAKA HOSTEL (GBH)</b>", styles['ArchiveBannerTitle']),
             Paragraph("<b>GBH ARCHIVE</b>", styles['ArchiveBannerTitle'])
         ],
         [
@@ -530,7 +530,7 @@ def export_database_pdf():
     story.append(Spacer(1, 8))
     story.append(HRFlowable(width="100%", thickness=0.5, color=BORDER_COLOR, spaceAfter=4))
     story.append(Paragraph(
-        "Gorebhatta Havyaka Hostel (GBH) &bull; Master Database Archive &bull; Comprehensive Snapshot",
+        "Gore Bhatta Havyaka Hostel (GBH) &bull; Master Database Archive &bull; Comprehensive Snapshot",
         styles['ArchiveFooter']
     ))
 
@@ -606,7 +606,7 @@ def dispatch_purge_otp():
     <div style="background-color: #fee2e2; border-left: 4px solid #dc2626; padding: 12px; margin: 15px 0;">
       <strong style="color: #991b1b;">CRITICAL ACTION: SYSTEM DATA PURGE REQUEST</strong>
       <p style="margin: 5px 0 0; color: #7f1d1d; font-size: 13px;">
-        A request has been initiated to schedule a complete permanent wipe of all Gorebhatta Havyaka Hostel (GBH) portal records.
+        A request has been initiated to schedule a complete permanent wipe of all Gore Bhatta Havyaka Hostel (GBH) portal records.
       </p>
     </div>
     <p>Your one-time verification authorization code is:</p>
@@ -627,7 +627,6 @@ def dispatch_purge_otp():
     return success_response({
         "session_id": session_id,
         "sent_to": masked,
-        "dev_hint": f"OTP: {otp}" if Config.DEBUG else ""
     }, f"Critical authorization OTP has been dispatched to {masked}.")
 
 # -------------------------------------------------------------

@@ -298,7 +298,7 @@ export default function AdminStorage() {
                 </div>
                 <div>
                   <h3 className="text-sm font-bold text-slate-900 dark:text-white">Export as Master PDF Archive (.pdf)</h3>
-                  <p className="text-[11px] text-slate-500">Executive light-themed document with Gorebhatta Havyaka Hostel branding</p>
+                  <p className="text-[11px] text-slate-500">Executive light-themed document with Gore Bhatta Havyaka Hostel branding</p>
                 </div>
               </div>
               <ul className="text-[11px] text-slate-600 dark:text-slate-300 mt-3.5 space-y-1 list-disc pl-5">
@@ -370,7 +370,7 @@ export default function AdminStorage() {
               <p className="text-xs text-slate-500 dark:text-slate-400 max-w-2xl">
                 Wipes all students, reductions, expenses, audit logs, and non-permanent user accounts.
                 Requires Administrator OTP verification. Once confirmed, a 3-day grace countdown begins before permanent destruction occurs in the database.
-                Permanent system master (<code>admin@gbh.local</code>) is protected.
+                The primary system administrator account is protected.
               </p>
             </div>
 
@@ -416,7 +416,7 @@ export default function AdminStorage() {
                 <div className="p-4 bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-900 rounded-2xl text-xs text-rose-800 dark:text-rose-300 space-y-2">
                   <p className="font-bold text-sm">Strict Security Warning:</p>
                   <p>
-                    You are requesting to permanently delete all data in the Gorebhatta Havyaka Hostel portal.
+                    You are requesting to permanently delete all data in the Gore Bhatta Havyaka Hostel portal.
                     This operation will wipe all student records, absence reductions, monthly grocery/procurement bills, and audit trails.
                   </p>
                   <p className="font-semibold">

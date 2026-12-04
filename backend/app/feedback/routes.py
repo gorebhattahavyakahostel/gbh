@@ -28,24 +28,33 @@ def get_admin_info():
     
     admin_list = []
     for a in admins:
+        raw_contact = a.get("original_email") or a.get("real_email") or ""
+        if not raw_contact:
+            raw_login = (a.get("email") or "").strip()
+            if raw_login and not raw_login.lower().endswith((".local", ".admin")):
+                raw_contact = raw_login
         admin_list.append({
             "id": str(a["_id"]),
             "name": a.get("name", "Hostel Administrator"),
-            "email": a.get("original_email") or a.get("email"),
-            "login_email": a.get("email"),
+            "email": raw_contact or "Hostel Office Contact",
             "phone": a.get("phone") or "Hostel Office Contact",
             "role_title": "Student Administrator" if a.get("is_student_admin") else "Hostel Warden / Master Administrator",
             "is_student_admin": bool(a.get("is_student_admin"))
         })
 
+    raw_cfg_email = (cfg.get("contact_email") or "").strip()
+    if raw_cfg_email.lower().endswith((".local", ".admin")):
+        raw_cfg_email = ""
+    from app.config import Config
+    public_contact_email = raw_cfg_email or (Config.ADMIN_EMAIL or Config.MAIL_FROM or "")
+
     return success_response({
-        "hostel_name": cfg.get("hostel_name", "Gorebhatta Havyaka Hostel (GBH)"),
-        "institution_name": cfg.get("institution_name", "Gorebhatta Havyaka Hostel (GBH)"),
-        "contact_email": cfg.get("contact_email", "admin@gbh.local"),
+        "hostel_name": cfg.get("hostel_name", "Gore Bhatta Havyaka Hostel (GBH)"),
+        "institution_name": cfg.get("institution_name", "Gore Bhatta Havyaka Hostel (GBH)"),
+        "contact_email": public_contact_email,
         "contact_phone": cfg.get("contact_phone", "+91 94812 34567"),
         "office_location": "GBH Administrative Office, Ground Floor",
         "office_hours": "08:30 AM - 08:00 PM (Daily)",
-        "mess_support_email": "mess@gbh.local",
         "emergency_contact": "+91 94812 34567",
         "notice": "For urgent room allocation, mess reduction disputes, or payment queries, please reach out to any administrator above.",
         "admins": admin_list

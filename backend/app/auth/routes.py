@@ -305,7 +305,6 @@ def send_activation_otp():
     return success_response({
         "session_id": session_id,
         "masked_email": mask_email(student["email"]),
-        "dev_hint": f"Dev OTP: {otp}" if Config.DEBUG else ""
     }, f"Activation verification OTP sent to {mask_email(student['email'])}.")
 
 @auth_bp.route("/student-activate", methods=["POST"])
@@ -488,7 +487,6 @@ def student_forgot_password():
         return success_response({
             "session_id": session_id,
             "sent_to": masked_target,
-            "dev_hint": f"OTP sent to {target_email}" if not Config.DEBUG else f"Dev OTP: {otp}"
         }, f"Password reset OTP sent to your verified email ({masked_target}).")
 
     if not is_valid_email(email):
@@ -556,7 +554,6 @@ def student_forgot_password():
 
     return success_response({
         "session_id": session_id,
-        "dev_hint": f"OTP sent to {email}" if not Config.DEBUG else f"Dev OTP: {otp}"
     }, "OTP sent to registered email.")
 
 @auth_bp.route("/student/reset-password", methods=["POST"])

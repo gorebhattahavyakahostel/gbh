@@ -92,7 +92,7 @@ export default function AdminManagement() {
       name = otherName;
     }
     const clean = name.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
-    return clean ? `${clean}@gbh.admin` : 'username@gbh.admin';
+    return clean ? `${clean}@gbh.admin` : 'example@gbh.admin';
   }, [source, selectedStudent, otherName]);
 
   const studentAdminCount = useMemo(() => {
@@ -577,7 +577,7 @@ export default function AdminManagement() {
                       value={otherEmail}
                       onChange={(e) => setOtherEmail(e.target.value)}
                       required
-                      placeholder="e.g. ramesh.hegde@gmail.com (for OTP & alerts)"
+                      placeholder="example@gmail.com"
                       className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-purple-500"
                     />
                   </div>

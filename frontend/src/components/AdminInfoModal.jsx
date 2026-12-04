@@ -39,7 +39,7 @@ export default function AdminInfoModal({ isOpen, onClose }) {
             </div>
             <div>
               <h2 className="text-base font-bold tracking-tight">Hostel Administration & Contacts</h2>
-              <p className="text-xs text-blue-100">Gorebhatta Havyaka Hostel (GBH)</p>
+              <p className="text-xs text-blue-100">Gore Bhatta Havyaka Hostel (GBH)</p>
             </div>
           </div>
           <button
@@ -93,9 +93,13 @@ export default function AdminInfoModal({ isOpen, onClose }) {
                   <Mail className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
                   <div>
                     <p className="font-bold text-slate-800 dark:text-slate-200">Official Administrative Email</p>
-                    <a href={`mailto:${data?.contact_email}`} className="text-blue-600 dark:text-blue-400 font-semibold hover:underline">
-                      {data?.contact_email || 'admin@gbh.local'}
-                    </a>
+                    {data?.contact_email ? (
+                      <a href={`mailto:${data.contact_email}`} className="text-blue-600 dark:text-blue-400 font-semibold hover:underline">
+                        {data.contact_email}
+                      </a>
+                    ) : (
+                      <span className="text-slate-600 dark:text-slate-300 font-semibold">Contact Hostel Office</span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -134,9 +138,13 @@ export default function AdminInfoModal({ isOpen, onClose }) {
                       <div className="pt-2 border-t border-slate-100 dark:border-slate-700/60 space-y-1 text-slate-600 dark:text-slate-300 text-[11px]">
                         <div className="flex items-center gap-1.5">
                           <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                          <a href={`mailto:${admin.email}`} className="hover:underline text-blue-600 dark:text-blue-400 truncate">
-                            {admin.email}
-                          </a>
+                          {admin.email?.includes('@') ? (
+                            <a href={`mailto:${admin.email}`} className="hover:underline text-blue-600 dark:text-blue-400 truncate">
+                              {admin.email}
+                            </a>
+                          ) : (
+                            <span className="text-slate-600 dark:text-slate-300">{admin.email}</span>
+                          )}
                         </div>
                         {admin.phone && (
                           <div className="flex items-center gap-1.5">

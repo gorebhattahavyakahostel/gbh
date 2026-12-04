@@ -61,9 +61,9 @@ export default function Login() {
           <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-blue-600 text-white font-black text-2xl shadow-md mb-3">
             GBH
           </div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Hostel Mess Portal</h1>
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Gore Bhatta Havyaka Hostel</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Sign in to access your role-based dashboard
+            Hostel Mess Portal — Sign in to access your role-based dashboard
           </p>
         </div>
 
@@ -93,7 +93,7 @@ export default function Login() {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="messroom206@ghb.com"
+                placeholder="example@gmail.com"
                 className="w-full pl-11 pr-4 py-2.5 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition-colors"
               />
             </div>

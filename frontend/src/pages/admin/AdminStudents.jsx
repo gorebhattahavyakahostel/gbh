@@ -415,7 +415,7 @@ export default function AdminStudents() {
                   required
                   value={newStudent.email}
                   onChange={(e) => setNewStudent({ ...newStudent, email: e.target.value })}
-                  placeholder="student@gbh.local"
+                  placeholder="example@gmail.com"
                   className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-xl"
                 />
               </div>

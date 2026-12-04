@@ -42,7 +42,7 @@ export default function StudentAdminInfo() {
           Hostel Administration & Contacts
         </h1>
         <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-          Official contact directory for Gorebhatta Havyaka Hostel (GBH) wardens, student administrators, and office desk
+          Official contact directory for Gore Bhatta Havyaka Hostel (GBH) wardens, student administrators, and office desk
         </p>
       </div>
 
@@ -60,7 +60,7 @@ export default function StudentAdminInfo() {
             Hostel Institution
           </span>
           <h2 className="text-2xl font-black mt-2 tracking-tight">
-            {data?.hostel_name || 'Gorebhatta Havyaka Hostel (GBH)'}
+            {data?.hostel_name || 'Gore Bhatta Havyaka Hostel (GBH)'}
           </h2>
           <p className="text-xs text-blue-100 mt-1 max-w-xl">
             {data?.notice || 'For urgent room allocation, mess reduction disputes, or payment queries, please reach out to any administrator below or visit the hostel office.'}
@@ -95,9 +95,13 @@ export default function StudentAdminInfo() {
             <Mail className="w-4 h-4 text-blue-200 shrink-0 mt-0.5" />
             <div>
               <p className="font-bold text-white/90">Official Email</p>
-              <a href={`mailto:${data?.contact_email}`} className="text-white font-semibold hover:underline truncate block">
-                {data?.contact_email || 'admin@gbh.local'}
-              </a>
+              {data?.contact_email ? (
+                <a href={`mailto:${data.contact_email}`} className="text-white font-semibold hover:underline truncate block">
+                  {data.contact_email}
+                </a>
+              ) : (
+                <span className="text-white font-semibold block">Contact Hostel Office</span>
+              )}
             </div>
           </div>
         </div>
@@ -146,9 +150,13 @@ export default function StudentAdminInfo() {
               <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2 text-xs">
                 <div className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
                   <Mail className="w-4 h-4 text-slate-400 shrink-0" />
-                  <a href={`mailto:${admin.email}`} className="text-blue-600 dark:text-blue-400 hover:underline font-medium truncate">
-                    {admin.email}
-                  </a>
+                  {admin.email?.includes('@') ? (
+                    <a href={`mailto:${admin.email}`} className="text-blue-600 dark:text-blue-400 hover:underline font-medium truncate">
+                      {admin.email}
+                    </a>
+                  ) : (
+                    <span className="text-slate-600 dark:text-slate-300 font-medium">{admin.email}</span>
+                  )}
                 </div>
                 {admin.phone && (
                   <div className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
