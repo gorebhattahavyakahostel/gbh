@@ -76,7 +76,7 @@ export default function PublicHome() {
                   <Users className="w-4 h-4" aria-hidden="true" />
                   Capacity
                 </div>
-                <p className="text-base font-bold text-slate-900 dark:text-white">Approx. 80 Students</p>
+                <p className="text-base font-bold text-slate-900 dark:text-white">74 Students</p>
               </div>
 
               <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4">
