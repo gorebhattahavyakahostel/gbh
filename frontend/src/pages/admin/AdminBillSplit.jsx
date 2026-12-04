@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { 
   Receipt, Download, Search, CheckCircle2, AlertCircle, 
-  Filter, Utensils, Users, Home, Calculator, FileSpreadsheet, ArrowUpDown, Lock, Unlock
+  Filter, Utensils, Users, Home, Calculator, FileSpreadsheet, ArrowUpDown, Lock
 } from 'lucide-react';
 import api from '../../api/client';
 import { formatMonthYear, formatDateTime } from '../../utils/dateFormat';
@@ -17,10 +17,6 @@ export default function AdminBillSplit() {
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [downloading, setDownloading] = useState(false);
-  const [showReopen, setShowReopen] = useState(false);
-  const [reopenReason, setReopenReason] = useState('');
-  const [reopening, setReopening] = useState(false);
-  const [notice, setNotice] = useState('');
 
   useEffect(() => {
     const fetchPeriods = async () => {
@@ -60,30 +56,8 @@ export default function AdminBillSplit() {
   };
 
   useEffect(() => {
-    setShowReopen(false);
-    setNotice('');
     fetchSplit(period);
   }, [period]);
-
-  // Sent bills are frozen; reopening lets the Admin correct the month and send it again
-  const handleReopen = async (e) => {
-    e.preventDefault();
-    setReopening(true);
-    setError('');
-    try {
-      const res = await api.post(`/bills/${period}/reopen`, { reason: reopenReason });
-      if (res.data.success) {
-        setNotice(res.data.message || 'Month reopened.');
-        setShowReopen(false);
-        setReopenReason('');
-        fetchSplit(period);
-      }
-    } catch (err) {
-      setError(err.response?.data?.error || 'Failed to reopen the month.');
-    } finally {
-      setReopening(false);
-    }
-  };
 
   const handleDownloadPdf = async () => {
     setDownloading(true);
@@ -165,64 +139,13 @@ export default function AdminBillSplit() {
         </div>
       )}
 
-      {notice && (
-        <div className="p-4 bg-emerald-50 text-emerald-700 text-xs rounded-2xl flex items-center gap-2 border border-emerald-200">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{notice}</span>
-        </div>
-      )}
-
       {!loading && data?.frozen && (
-        <div className="p-4 bg-indigo-50 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800 rounded-2xl text-xs space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-indigo-700 dark:text-indigo-300">
-              <Lock className="w-4 h-4 shrink-0" />
-              <span>
-                <b>Bills sent — figures are final.</b> Sent {formatDateTime(data.frozen_at)}
-                {data.frozen_by ? ` by ${data.frozen_by}` : ''}. Expenses and absences for this month can no longer change.
-              </span>
-            </div>
-            {!showReopen && (
-              <button
-                onClick={() => setShowReopen(true)}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 rounded-lg font-semibold hover:bg-indigo-100 dark:hover:bg-indigo-900/40 shrink-0"
-              >
-                <Unlock className="w-3.5 h-3.5" />
-                <span>Reopen month</span>
-              </button>
-            )}
-          </div>
-          {showReopen && (
-            <form onSubmit={handleReopen} className="flex flex-col sm:flex-row gap-2">
-              <input
-                type="text"
-                required
-                value={reopenReason}
-                onChange={(e) => setReopenReason(e.target.value)}
-                placeholder="Reason (recorded in the audit log), e.g. wrong milk bill amount"
-                className="flex-1 px-3 py-2 bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800 rounded-xl"
-              />
-              <button
-                type="submit"
-                disabled={reopening}
-                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-semibold disabled:opacity-50"
-              >
-                {reopening ? 'Reopening...' : 'Confirm reopen'}
-              </button>
-              <button
-                type="button"
-                onClick={() => { setShowReopen(false); setReopenReason(''); }}
-                className="px-4 py-2 bg-slate-100 dark:bg-slate-800 rounded-xl font-semibold"
-              >
-                Cancel
-              </button>
-            </form>
-          )}
-          {showReopen && (
-            <p className="text-[11px] text-indigo-600 dark:text-indigo-400">
-              Students already received these bills. After correcting the month, send the bills again so everyone gets the corrected amounts.
-            </p>
-          )}
+        <div className="p-4 bg-indigo-50 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800 rounded-2xl flex items-center gap-2 text-xs text-indigo-700 dark:text-indigo-300">
+          <Lock className="w-4 h-4 shrink-0" />
+          <span>
+            <b>Bills sent — figures are final.</b> Sent {formatDateTime(data.frozen_at)}
+            {data.frozen_by ? ` by ${data.frozen_by}` : ''}. Expenses and absences for this month can no longer change.
+          </span>
         </div>
       )}
 

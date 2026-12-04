@@ -448,9 +448,8 @@ def generate_bill_sheet_pdf(bill_data: dict, hostel_name: str = DEFAULT_HOSTEL_N
         [
             Paragraph("S.N", styles['TableHeaderCenter']),
             Paragraph("Student Name", styles['TableHeader']),
+            Paragraph("Ph No", styles['TableHeaderCenter']),
             Paragraph("Room", styles['TableHeaderCenter']),
-            Paragraph("In Mth", styles['TableHeaderCenter']),
-            Paragraph("Red", styles['TableHeaderCenter']),
             Paragraph("Pres", styles['TableHeaderCenter']),
             Paragraph("M.P.D", styles['TableHeaderCenter']),
             Paragraph("Common", styles['TableHeaderCenter']),
@@ -466,9 +465,8 @@ def generate_bill_sheet_pdf(bill_data: dict, hostel_name: str = DEFAULT_HOSTEL_N
         table_data.append([
             Paragraph(str(s.get("sn", "")), styles['TableCellCenter']),
             Paragraph(_t(s.get("name", ""), 20), styles['TableCellBold']),
+            Paragraph(_t(s.get("mobile") or "—", 15), styles['TableCellCenter']),
             Paragraph(str(s.get("hostel_room_number", "")), styles['TableCellCenter']),
-            Paragraph(str(s.get("days_in_month", "")), styles['TableCellCenter']),
-            Paragraph(str(s.get("reduction_days", "")), styles['TableCellCenter']),
             Paragraph(str(s.get("days_present", "")), styles['TableCellCenter']),
             Paragraph(f"Rs.{s.get('mpd', 0):.2f}", styles['TableCellCenter']),
             Paragraph(f"Rs.{s.get('common_cost', 0):.2f}", styles['TableCellCenter']),
@@ -486,7 +484,6 @@ def generate_bill_sheet_pdf(bill_data: dict, hostel_name: str = DEFAULT_HOSTEL_N
         Paragraph("", styles['TableHeader']),
         Paragraph("", styles['TableHeader']),
         Paragraph("", styles['TableHeader']),
-        Paragraph("", styles['TableHeader']),
         Paragraph(str(bill_data.get("total_student_days", 0)), styles['TableHeaderCenter']),
         Paragraph("", styles['TableHeader']),
         Paragraph("", styles['TableHeader']),
@@ -495,7 +492,7 @@ def generate_bill_sheet_pdf(bill_data: dict, hostel_name: str = DEFAULT_HOSTEL_N
         Paragraph(f"Rs.{sheet_grand:,.0f}", styles['TableHeaderCenter']),
     ])
 
-    col_widths = [24, 102, 34, 34, 28, 32, 47, 52, 56, 50, 64]
+    col_widths = [22, 96, 62, 34, 30, 47, 52, 56, 52, 72]
     t_students = Table(table_data, colWidths=col_widths, repeatRows=1)
     t_students_style = create_standard_table_style(has_total_row=True, pad_v=3, pad_h=3)
     t_students_style.add('SPAN', (0, -1), (1, -1))

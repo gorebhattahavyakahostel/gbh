@@ -149,7 +149,26 @@ def export_bill_sheet_pdf():
     if not period:
         return _invalid_period()
     data = get_bill_split(period)
-    
+    students = data.get("students") or []
+    missing_ids = [s.get("student_id") for s in students if s.get("student_id") and not s.get("mobile")]
+    if missing_ids:
+        mobile_map = {
+            doc["student_id"]: doc.get("mobile", "")
+            for doc in mongo.db.students.find(
+                {"student_id": {"$in": missing_ids}},
+                {"student_id": 1, "mobile": 1},
+            )
+            if doc.get("student_id")
+        }
+        if mobile_map:
+            data = {
+                **data,
+                "students": [
+                    {**s, "mobile": s.get("mobile") or mobile_map.get(s.get("student_id"), "")}
+                    for s in students
+                ],
+            }
+
     pdf_res = generate_bill_sheet_pdf(data)
     pdf_bytes = pdf_res.getvalue() if hasattr(pdf_res, 'getvalue') else pdf_res
     

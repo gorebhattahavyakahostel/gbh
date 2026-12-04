@@ -143,7 +143,7 @@ export default function MessBillSplit() {
           <Lock className="w-4 h-4 shrink-0" />
           <span>
             <b>Bills sent — figures are final.</b> Sent {formatDateTime(data.frozen_at)}. Expenses and absences for
-            this month can no longer change; only the Admin can reopen it for corrections.
+            this month are locked and can no longer change.
           </span>
         </div>
       )}

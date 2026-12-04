@@ -15,6 +15,7 @@ const EMPTY_STUDENT = {
 
 export default function AdminStudents() {
   const [students, setStudents] = useState([]);
+  const [rooms, setRooms] = useState([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
 
@@ -78,6 +79,22 @@ export default function AdminStudents() {
       setLoading(false);
     }
   };
+
+  const fetchRooms = async () => {
+    try {
+      const res = await api.get('/rooms');
+      if (res.data.success) {
+        const sorted = [...res.data.data].sort((a, b) => Number(a.room_number) - Number(b.room_number));
+        setRooms(sorted);
+      }
+    } catch (e) {
+      // ignore
+    }
+  };
+
+  useEffect(() => {
+    fetchRooms();
+  }, []);
 
   useEffect(() => {
     fetchStudents();
@@ -324,14 +341,22 @@ export default function AdminStudents() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-slate-500 font-semibold mb-1">Room No</label>
-                  <input
-                    type="number"
-                    min="1"
+                  <select
                     required
-                    value={editRoom}
+                    value={String(editRoom ?? '')}
                     onChange={(e) => setEditRoom(e.target.value)}
                     className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-xl"
-                  />
+                  >
+                    <option value="">-- Select Room --</option>
+                    {rooms.map((r) => (
+                      <option key={r.room_number} value={String(r.room_number)}>
+                        Room {r.room_number}{r.floor !== undefined ? ` (Floor ${r.floor})` : ''}
+                      </option>
+                    ))}
+                    {editRoom !== '' && !rooms.some((r) => String(r.room_number) === String(editRoom)) && (
+                      <option value={String(editRoom)}>Room {editRoom}</option>
+                    )}
+                  </select>
                 </div>
                 <div>
                   <label className="block text-slate-500 font-semibold mb-1">Left hostel on</label>
@@ -434,14 +459,19 @@ export default function AdminStudents() {
                 </div>
                 <div>
                   <label className="block text-slate-500 font-semibold mb-1">Room No</label>
-                  <input
-                    type="number"
+                  <select
                     required
-                    value={newStudent.hostel_room_number}
+                    value={String(newStudent.hostel_room_number ?? '')}
                     onChange={(e) => setNewStudent({ ...newStudent, hostel_room_number: e.target.value })}
-                    placeholder="206"
                     className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-xl"
-                  />
+                  >
+                    <option value="">-- Select Room --</option>
+                    {rooms.map((r) => (
+                      <option key={r.room_number} value={String(r.room_number)}>
+                        Room {r.room_number}{r.floor !== undefined ? ` (Floor ${r.floor})` : ''}
+                      </option>
+                    ))}
+                  </select>
                 </div>
               </div>
               <div className="flex justify-end gap-2 pt-2">
