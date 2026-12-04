@@ -26,6 +26,7 @@ from app.reports.generator import (
     LIGHT_BORDER,
     ROYAL_BLUE,
     _t,
+    create_standard_table_style,
     create_top_banner,
     get_base_styles,
 )
@@ -58,24 +59,7 @@ def _period_utc_window(period: str):
 
 
 def _standard_table_style(has_total_row: bool = False):
-    cmds = [
-        ("BACKGROUND", (0, 0), (-1, 0), ROYAL_BLUE),
-        ("BOX", (0, 0), (-1, -1), 0.75, BORDER_COLOR),
-        ("INNERGRID", (0, 0), (-1, -1), 0.5, LIGHT_BORDER),
-        ("TOPPADDING", (0, 0), (-1, -1), 4),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-        ("LEFTPADDING", (0, 0), (-1, -1), 5),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 5),
-        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-    ]
-    if has_total_row:
-        cmds.extend([
-            ("BACKGROUND", (0, -1), (-1, -1), DARK_SLATE),
-            ("ROWBACKGROUNDS", (0, 1), (-1, -2), [colors.white, LIGHT_BG]),
-        ])
-    else:
-        cmds.append(("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, LIGHT_BG]))
-    return TableStyle(cmds)
+    return create_standard_table_style(has_total_row=has_total_row, pad_v=4, pad_h=5)
 
 
 def _get_hostel_name() -> str:
@@ -321,11 +305,11 @@ def generate_monthly_archive_pdf(period: str) -> tuple[bytes, dict]:
                 Paragraph(f"Rs. {s.get('room_rent', 0):,.0f}", styles["TableCellCenter"]),
                 Paragraph(f"<b>Rs. {s.get('total_payable', 0):,.0f}</b>", styles["TableCellCenter"]),
             ])
-        total_txt_style = ParagraphStyle(name="TotalWhite", parent=styles["TableCellBold"], textColor=colors.white, alignment=1)
+        total_txt_style = ParagraphStyle(name="TotalDark", parent=styles["TableCellBold"], textColor=DARK_SLATE, alignment=1)
         st_rows.append([
             Paragraph("", total_txt_style),
             Paragraph("", total_txt_style),
-            Paragraph(f"<b>TOTAL ({len(bill_students)} Students)</b>", ParagraphStyle(name="TWLeft", parent=styles["TableCellBold"], textColor=colors.white)),
+            Paragraph(f"<b>TOTAL ({len(bill_students)} Students)</b>", ParagraphStyle(name="TDLeft", parent=styles["TableCellBold"], textColor=DARK_SLATE)),
             Paragraph("", total_txt_style),
             Paragraph(f"{data['bill_data'].get('total_student_days', 0)}d", total_txt_style),
             Paragraph("", total_txt_style),
@@ -402,12 +386,12 @@ def generate_monthly_archive_pdf(period: str) -> tuple[bytes, dict]:
                 Paragraph(_t(e.get("session_id") or "Legacy", 20), styles["TableCell"]),
                 Paragraph(f"Rs. {format_inr(e.get('amount'))}", styles["TableCellCenter"]),
             ])
-        total_w = ParagraphStyle(name="ExpTot", parent=styles["TableCellBold"], textColor=colors.white, alignment=1)
+        total_w = ParagraphStyle(name="ExpTot", parent=styles["TableCellBold"], textColor=DARK_SLATE, alignment=1)
         exp_rows.append([
             Paragraph("TOTAL", total_w),
             Paragraph("", total_w),
             Paragraph("", total_w),
-            Paragraph(f"{len(expenses)} recorded expenses", ParagraphStyle(name="ExpTotL", parent=styles["TableCellBold"], textColor=colors.white)),
+            Paragraph(f"{len(expenses)} recorded expenses", ParagraphStyle(name="ExpTotL", parent=styles["TableCellBold"], textColor=DARK_SLATE)),
             Paragraph("", total_w),
             Paragraph(f"Rs. {format_inr(total_exp_dec)}", total_w),
         ])
@@ -489,9 +473,9 @@ def generate_monthly_archive_pdf(period: str) -> tuple[bytes, dict]:
             Paragraph(f"<b>Rs. {bill_summary.get('total_common_cost', 0):,.2f}</b>", styles["TableCellCenter"]),
         ],
         [
-            Paragraph("<b>Grand Total Expenses</b>", ParagraphStyle(name="FTW", parent=styles["TableCellBold"], textColor=colors.white)),
-            Paragraph("Authoritative Period Total", ParagraphStyle(name="FTWC", parent=styles["TableCellBold"], textColor=colors.white, alignment=1)),
-            Paragraph(f"<b>Rs. {format_inr(total_exp_dec)}</b>", ParagraphStyle(name="FTWR", parent=styles["TableCellBold"], textColor=colors.white, alignment=1)),
+            Paragraph("<b>Grand Total Expenses</b>", ParagraphStyle(name="FTW", parent=styles["TableCellBold"], textColor=DARK_SLATE)),
+            Paragraph("Authoritative Period Total", ParagraphStyle(name="FTWC", parent=styles["TableCellBold"], textColor=DARK_SLATE, alignment=1)),
+            Paragraph(f"<b>Rs. {format_inr(total_exp_dec)}</b>", ParagraphStyle(name="FTWR", parent=styles["TableCellBold"], textColor=DARK_SLATE, alignment=1)),
         ],
     ])
     t_fin = Table(fin_rows, colWidths=[230, 173, 120], repeatRows=1)

@@ -22,9 +22,13 @@ def _room_label(room) -> str:
     return f"Room {room}" if str(room).isdigit() else str(room)
 
 DEFAULT_HOSTEL_NAME = "Gore Bhatta Havyaka Hostel (GBH)"
-ROYAL_BLUE = colors.HexColor('#1e40af')
+ROYAL_BLUE = colors.HexColor('#1d4ed8')
+NAVY_TEXT = colors.HexColor('#1e3a8a')
 LIGHT_BLUE = colors.HexColor('#eff6ff')
+SOFT_HEADER_BG = colors.HexColor('#eff6ff')
+SOFT_TOTAL_BG = colors.HexColor('#f1f5f9')
 BORDER_COLOR = colors.HexColor('#cbd5e1')
+HEADER_RULE = colors.HexColor('#93c5fd')
 LIGHT_BORDER = colors.HexColor('#e2e8f0')
 DARK_SLATE = colors.HexColor('#0f172a')
 MUTED_SLATE = colors.HexColor('#475569')
@@ -33,13 +37,13 @@ LIGHT_BG = colors.HexColor('#f8fafc')
 def get_base_styles():
     styles = getSampleStyleSheet()
     
-    # Header Banner Styles
+    # Header Banner Styles (Clean Light Theme)
     styles.add(ParagraphStyle(
         name='BannerTitle',
         fontName='Helvetica-Bold',
         fontSize=16,
         leading=20,
-        textColor=colors.white,
+        textColor=DARK_SLATE,
         alignment=0
     ))
     styles.add(ParagraphStyle(
@@ -47,7 +51,7 @@ def get_base_styles():
         fontName='Helvetica',
         fontSize=9.5,
         leading=13,
-        textColor=colors.HexColor('#dbeafe'),
+        textColor=MUTED_SLATE,
         alignment=0
     ))
     styles.add(ParagraphStyle(
@@ -65,7 +69,7 @@ def get_base_styles():
         fontName='Helvetica-Bold',
         fontSize=11,
         leading=15,
-        textColor=ROYAL_BLUE
+        textColor=NAVY_TEXT
     ))
     
     # Table & Cell Styles
@@ -74,7 +78,7 @@ def get_base_styles():
         fontName='Helvetica-Bold',
         fontSize=8.5,
         leading=11,
-        textColor=colors.white,
+        textColor=NAVY_TEXT,
         alignment=0
     ))
     styles.add(ParagraphStyle(
@@ -82,7 +86,7 @@ def get_base_styles():
         fontName='Helvetica-Bold',
         fontSize=8.5,
         leading=11,
-        textColor=colors.white,
+        textColor=NAVY_TEXT,
         alignment=1
     ))
     styles.add(ParagraphStyle(
@@ -160,21 +164,57 @@ def build_pdf_buffer(story):
     buf.seek(0)
     return buf
 
-def create_top_banner(title_text, subtitle_text, styles):
-    """Creates a high-impact royal blue header banner as in modern executive case studies."""
+def create_standard_table_style(
+    header_bg=SOFT_HEADER_BG,
+    has_total_row: bool = False,
+    pad_v: int = 4,
+    pad_h: int | None = None,
+) -> TableStyle:
+    """Shared light-theme TableStyle keeping headers & totals crisp with no vertical header lines."""
+    end_grid_row = -2 if has_total_row else -1
+    cmds = [
+        ('BACKGROUND', (0, 0), (-1, 0), header_bg),
+        ('LINEBELOW', (0, 0), (-1, 0), 0.9, HEADER_RULE),
+        ('BOX', (0, 0), (-1, -1), 0.75, BORDER_COLOR),
+        ('INNERGRID', (0, 1), (-1, end_grid_row), 0.5, LIGHT_BORDER),
+        ('TOPPADDING', (0, 0), (-1, -1), pad_v),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), pad_v),
+        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+    ]
+    if pad_h is not None:
+        cmds.extend([
+            ('LEFTPADDING', (0, 0), (-1, -1), pad_h),
+            ('RIGHTPADDING', (0, 0), (-1, -1), pad_h),
+        ])
+    if has_total_row:
+        cmds.extend([
+            ('BACKGROUND', (0, -1), (-1, -1), SOFT_TOTAL_BG),
+            ('LINEABOVE', (0, -1), (-1, -1), 0.9, BORDER_COLOR),
+            ('ROWBACKGROUNDS', (0, 1), (-1, -2), [colors.white, LIGHT_BG]),
+        ])
+    else:
+        cmds.append(('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, LIGHT_BG]))
+    return TableStyle(cmds)
+
+
+def create_top_banner(title_text, subtitle_text, styles, badge="GBH", stamp=None):
+    """Create a crisp light-theme institutional header banner with a subtle blue accent rule."""
+    stamp_text = stamp or datetime.now().strftime("%d/%m/%Y")
     banner_data = [
         [
             Paragraph(f"<b>{title_text}</b>", styles['BannerTitle']),
-            Paragraph(f"<font color='#93c5fd'><b>GBH</b></font>", styles['BannerTitle'])
+            Paragraph(f"<font color='#1d4ed8'><b>{badge}</b></font>", styles['BannerTitle'])
         ],
         [
             Paragraph(subtitle_text, styles['BannerSubtitle']),
-            Paragraph(datetime.now().strftime("%d/%m/%Y"), styles['BannerSubtitle'])
+            Paragraph(stamp_text, styles['BannerSubtitle'])
         ]
     ]
-    t = Table(banner_data, colWidths=[430, 93])
+    t = Table(banner_data, colWidths=[410, 113])
     t.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (-1, -1), ROYAL_BLUE),
+        ('BACKGROUND', (0, 0), (-1, -1), LIGHT_BLUE),
+        ('BOX', (0, 0), (-1, -1), 0.75, BORDER_COLOR),
+        ('LINEBELOW', (0, -1), (-1, -1), 1.75, ROYAL_BLUE),
         ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
         ('TOPPADDING', (0, 0), (-1, -1), 8),
         ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
@@ -222,8 +262,8 @@ def generate_student_monthly_bill_pdf(student_data: dict, period: str, summary: 
             # Right Sub-card: Total Amount Payable Highlight Box
             Table([
                 [Paragraph("<b>TOTAL AMOUNT PAYABLE</b>", styles['CardLabel'])],
-                [Paragraph(f"<b>₹ {total_payable:,.2f}</b>", styles['PayableHighlight'])],
-                [Paragraph(f"Mess Bill: <b>₹ {mess_bill:,.2f}</b>  &bull;  Room Rent: <b>₹ {room_rent:,.2f}</b>", styles['CardLabel'])],
+                [Paragraph(f"<b>Rs. {total_payable:,.2f}</b>", styles['PayableHighlight'])],
+                [Paragraph(f"Mess Bill: <b>Rs. {mess_bill:,.2f}</b>  &bull;  Room Rent: <b>Rs. {room_rent:,.2f}</b>", styles['CardLabel'])],
                 [Paragraph("Official Institutional Monthly Dues", styles['CardLabel'])]
             ], colWidths=[230])
         ]
@@ -265,15 +305,16 @@ def generate_student_monthly_bill_pdf(student_data: dict, period: str, summary: 
             Paragraph(f"<b>{days_in_month}</b> days", styles['TableCellCenter']),
             Paragraph(f"<b>{reduction_days}</b> days approved", styles['TableCellCenter']),
             Paragraph(f"<font color='#1e40af'><b>{days_present}</b> days</font>", styles['TableCellCenter']),
-            Paragraph(f"<b>₹ {mpd:,.2f}</b> / day", styles['TableCellCenter'])
+            Paragraph(f"<b>Rs. {mpd:,.2f}</b> / day", styles['TableCellCenter'])
         ]
     ]
     t_attend = Table(attend_data, colWidths=[130, 130, 131, 132])
     t_attend.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (-1, 0), ROYAL_BLUE),
-        ('BACKGROUND', (0, 1), (-1, 1), LIGHT_BG),
+        ('BACKGROUND', (0, 0), (-1, 0), SOFT_HEADER_BG),
+        ('LINEBELOW', (0, 0), (-1, 0), 0.9, HEADER_RULE),
+        ('BACKGROUND', (0, 1), (-1, 1), colors.white),
         ('BOX', (0, 0), (-1, -1), 0.75, BORDER_COLOR),
-        ('INNERGRID', (0, 0), (-1, -1), 0.5, LIGHT_BORDER),
+        ('INNERGRID', (0, 1), (-1, -1), 0.5, LIGHT_BORDER),
         ('TOPPADDING', (0, 0), (-1, -1), 5),
         ('BOTTOMPADDING', (0, 0), (-1, -1), 5),
         ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
@@ -291,24 +332,15 @@ def generate_student_monthly_bill_pdf(student_data: dict, period: str, summary: 
 
     breakdown_data = [
         [Paragraph("Charge Head / Particulars", styles['TableHeader']), Paragraph("Calculation Breakdown", styles['TableHeader']), Paragraph("Amount (INR)", styles['TableHeaderCenter'])],
-        [Paragraph("<b>Food Cost Share</b>", styles['TableCellBold']), Paragraph(f"{days_present} days present &times; ₹{mpd:.2f}/day (M.P.D)", styles['TableCell']), Paragraph(f"₹ {food_cost:,.2f}", styles['TableCellCenter'])],
-        [Paragraph("<b>Common Mess Charges</b>", styles['TableCellBold']), Paragraph("Shared equally across all residents for operational overheads", styles['TableCell']), Paragraph(f"₹ {common_cost:,.2f}", styles['TableCellCenter'])],
-        [Paragraph("<b>Subtotal (Mess Bill)</b>", styles['TableCellBold']), Paragraph("Food cost share + Common mess charges", styles['TableCell']), Paragraph(f"<b>₹ {mess_bill:,.2f}</b>", styles['TableCellCenter'])],
-        [Paragraph("<b>Hostel Room Rent</b>", styles['TableCellBold']), Paragraph(f"Monthly room allocation fee (Room {room_no})", styles['TableCell']), Paragraph(f"₹ {room_rent:,.2f}", styles['TableCellCenter'])],
-        [Paragraph("<b>TOTAL PAYABLE AMOUNT</b>", styles['TableHeader']), Paragraph("Mess Bill + Fixed Room Rent", styles['TableHeader']), Paragraph(f"<b>₹ {total_payable:,.2f}</b>", styles['TableHeaderCenter'])],
+        [Paragraph("<b>Food Cost Share</b>", styles['TableCellBold']), Paragraph(f"{days_present} days present &times; Rs. {mpd:.2f}/day (M.P.D)", styles['TableCell']), Paragraph(f"Rs. {food_cost:,.2f}", styles['TableCellCenter'])],
+        [Paragraph("<b>Common Mess Charges</b>", styles['TableCellBold']), Paragraph("Shared equally across all residents for operational overheads", styles['TableCell']), Paragraph(f"Rs. {common_cost:,.2f}", styles['TableCellCenter'])],
+        [Paragraph("<b>Subtotal (Mess Bill)</b>", styles['TableCellBold']), Paragraph("Food cost share + Common mess charges", styles['TableCell']), Paragraph(f"<b>Rs. {mess_bill:,.2f}</b>", styles['TableCellCenter'])],
+        [Paragraph("<b>Hostel Room Rent</b>", styles['TableCellBold']), Paragraph(f"Monthly room allocation fee (Room {room_no})", styles['TableCell']), Paragraph(f"Rs. {room_rent:,.2f}", styles['TableCellCenter'])],
+        [Paragraph("<b>TOTAL PAYABLE AMOUNT</b>", styles['TableHeader']), Paragraph("Mess Bill + Fixed Room Rent", styles['TableHeader']), Paragraph(f"<b>Rs. {total_payable:,.2f}</b>", styles['TableHeaderCenter'])],
     ]
 
     t_breakdown = Table(breakdown_data, colWidths=[175, 228, 120])
-    t_breakdown.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (-1, 0), ROYAL_BLUE),
-        ('BACKGROUND', (0, -1), (-1, -1), DARK_SLATE),
-        ('BOX', (0, 0), (-1, -1), 0.75, BORDER_COLOR),
-        ('INNERGRID', (0, 0), (-1, -1), 0.5, LIGHT_BORDER),
-        ('ROWBACKGROUNDS', (0, 1), (-1, -2), [colors.white, LIGHT_BG]),
-        ('TOPPADDING', (0, 0), (-1, -1), 5),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 5),
-        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-    ]))
+    t_breakdown.setStyle(create_standard_table_style(has_total_row=True, pad_v=5))
     story.append(t_breakdown)
     story.append(Spacer(1, 10))
 
@@ -324,7 +356,7 @@ def generate_student_monthly_bill_pdf(student_data: dict, period: str, summary: 
             ], colWidths=[165]),
             Table([
                 [Paragraph("<b>[ 2 ] LATE FINE RULES</b>", styles['CardLabel'])],
-                [Paragraph("₹10/day fine applies from 11th–15th; ₹20/day fine applies after the 15th.", styles['TableCell'])]
+                [Paragraph("Rs. 10/day fine applies from 11th–15th; Rs. 20/day fine applies after the 15th.", styles['TableCell'])]
             ], colWidths=[165]),
             Table([
                 [Paragraph("<b>[ 3 ] VERIFICATION</b>", styles['CardLabel'])],
@@ -385,19 +417,19 @@ def generate_bill_sheet_pdf(bill_data: dict, hostel_name: str = DEFAULT_HOSTEL_N
     # 2. Executive Summary Card
     summ_table_data = [
         [
-            Paragraph(f"<b>Total Food Cost:</b> ₹ {summary.get('total_food_cost', 0):,.2f}", styles['TableCell']),
-            Paragraph(f"<b>Total Common Cost:</b> ₹ {summary.get('total_common_cost', 0):,.2f}", styles['TableCell']),
-            Paragraph(f"<b>Grand Total Expenses:</b> ₹ {summary.get('grand_total_expenses', 0):,.2f}", styles['TableCellBold']),
+            Paragraph(f"<b>Total Food Cost:</b> Rs. {summary.get('total_food_cost', 0):,.2f}", styles['TableCell']),
+            Paragraph(f"<b>Total Common Cost:</b> Rs. {summary.get('total_common_cost', 0):,.2f}", styles['TableCell']),
+            Paragraph(f"<b>Grand Total Expenses:</b> Rs. {summary.get('grand_total_expenses', 0):,.2f}", styles['TableCellBold']),
         ],
         [
             Paragraph(f"<b>Total Student-Days:</b> {bill_data.get('total_student_days', 0)}", styles['TableCell']),
-            Paragraph(f"<b>M.P.D (Food/Day):</b> ₹ {summary.get('mpd', 0):,.2f}", styles['TableCellBold']),
-            Paragraph(f"<b>Common Charge/Resident:</b> ₹ {summary.get('common_charge', 0):,.2f}", styles['TableCellBold']),
+            Paragraph(f"<b>M.P.D (Food/Day):</b> Rs. {summary.get('mpd', 0):,.2f}", styles['TableCellBold']),
+            Paragraph(f"<b>Common Charge/Resident:</b> Rs. {summary.get('common_charge', 0):,.2f}", styles['TableCellBold']),
         ],
         [
             Paragraph(f"<b>Due Date:</b> {rules.get('due_date_formatted', '10th of next month')}", styles['TableCell']),
             Paragraph(f"<b>Payable To:</b> {rules.get('payable_to', 'R S Hegde')}", styles['TableCell']),
-            Paragraph("<b>Late Fine:</b> ₹10/day (11th–15th), ₹20/day after 15th", styles['TableCell'])
+            Paragraph("<b>Late Fine:</b> Rs. 10/day (11th–15th), Rs. 20/day after 15th", styles['TableCell'])
         ]
     ]
     t_summ = Table(summ_table_data, colWidths=[174, 174, 175])
@@ -438,11 +470,11 @@ def generate_bill_sheet_pdf(bill_data: dict, hostel_name: str = DEFAULT_HOSTEL_N
             Paragraph(str(s.get("days_in_month", "")), styles['TableCellCenter']),
             Paragraph(str(s.get("reduction_days", "")), styles['TableCellCenter']),
             Paragraph(str(s.get("days_present", "")), styles['TableCellCenter']),
-            Paragraph(f"₹{s.get('mpd', 0):.2f}", styles['TableCellCenter']),
-            Paragraph(f"₹{s.get('common_cost', 0):.2f}", styles['TableCellCenter']),
-            Paragraph(f"<b>₹{s.get('mess_bill', 0):,}</b>", styles['TableCellCenter']),
-            Paragraph(f"₹{s.get('room_rent', 0):,.0f}", styles['TableCellCenter']),
-            Paragraph(f"<b>₹{s.get('total_payable', 0):,.0f}</b>", styles['TableCellBold']),
+            Paragraph(f"Rs.{s.get('mpd', 0):.2f}", styles['TableCellCenter']),
+            Paragraph(f"Rs.{s.get('common_cost', 0):.2f}", styles['TableCellCenter']),
+            Paragraph(f"<b>Rs.{s.get('mess_bill', 0):,}</b>", styles['TableCellCenter']),
+            Paragraph(f"Rs.{s.get('room_rent', 0):,.0f}", styles['TableCellCenter']),
+            Paragraph(f"<b>Rs.{s.get('total_payable', 0):,.0f}</b>", styles['TableCellBold']),
         ])
 
     # Total Row: like the official sheet, it adds the unrounded bills (= the month's expenses).
@@ -450,37 +482,30 @@ def generate_bill_sheet_pdf(bill_data: dict, hostel_name: str = DEFAULT_HOSTEL_N
     sheet_mess = summary.get('sheet_mess_total', summary.get('sum_mess_bills', 0))
     sheet_grand = summary.get('sheet_grand_total', summary.get('grand_total_payable', 0))
     table_data.append([
-        Paragraph("TOTAL", styles['TableHeaderCenter']),
-        Paragraph(f"{len(students)} Students", styles['TableHeader']),
+        Paragraph(f"TOTAL ({len(students)} Students)", styles['TableHeader']),
+        Paragraph("", styles['TableHeader']),
         Paragraph("", styles['TableHeader']),
         Paragraph("", styles['TableHeader']),
         Paragraph("", styles['TableHeader']),
         Paragraph(str(bill_data.get("total_student_days", 0)), styles['TableHeaderCenter']),
         Paragraph("", styles['TableHeader']),
         Paragraph("", styles['TableHeader']),
-        Paragraph(f"₹{sheet_mess:,.0f}", styles['TableHeaderCenter']),
-        Paragraph(f"₹{summary.get('sum_rent_bills', 0):,.0f}", styles['TableHeaderCenter']),
-        Paragraph(f"₹{sheet_grand:,.0f}", styles['TableHeaderCenter']),
+        Paragraph(f"Rs.{sheet_mess:,.0f}", styles['TableHeaderCenter']),
+        Paragraph(f"Rs.{summary.get('sum_rent_bills', 0):,.0f}", styles['TableHeaderCenter']),
+        Paragraph(f"Rs.{sheet_grand:,.0f}", styles['TableHeaderCenter']),
     ])
 
-    col_widths = [24, 110, 32, 36, 30, 36, 44, 48, 52, 47, 64]
+    col_widths = [24, 102, 34, 34, 28, 32, 47, 52, 56, 50, 64]
     t_students = Table(table_data, colWidths=col_widths, repeatRows=1)
-    t_students.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (-1, 0), ROYAL_BLUE),
-        ('BACKGROUND', (0, -1), (-1, -1), DARK_SLATE),
-        ('BOX', (0, 0), (-1, -1), 0.75, BORDER_COLOR),
-        ('INNERGRID', (0, 0), (-1, -1), 0.5, LIGHT_BORDER),
-        ('TOPPADDING', (0, 0), (-1, -1), 3),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 3),
-        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-        ('ROWBACKGROUNDS', (0, 1), (-1, -2), [colors.white, LIGHT_BG]),
-    ]))
+    t_students_style = create_standard_table_style(has_total_row=True, pad_v=3, pad_h=3)
+    t_students_style.add('SPAN', (0, -1), (1, -1))
+    t_students.setStyle(t_students_style)
     story.append(t_students)
     story.append(Spacer(1, 4))
     story.append(Paragraph(
         "Totals add the unrounded bills, so the mess total equals the month's expenses. "
-        f"Each student pays a whole-rupee bill: amount collected ₹{summary.get('sum_mess_bills', 0):,.0f} mess "
-        f"+ ₹{summary.get('sum_rent_bills', 0):,.0f} rent = ₹{summary.get('grand_total_payable', 0):,.0f}. "
+        f"Each student pays a whole-rupee bill: amount collected Rs. {summary.get('sum_mess_bills', 0):,.0f} mess "
+        f"+ Rs. {summary.get('sum_rent_bills', 0):,.0f} rent = Rs. {summary.get('grand_total_payable', 0):,.0f}. "
         "Rent is next month's, paid in advance; students leaving this month pay no rent.",
         styles['TableCell']
     ))
@@ -527,15 +552,16 @@ def generate_expenses_pdf(expenses, summary, room_number, billing_period, hostel
             Paragraph(f"<b>{_t(_room_label(room_number))}</b>", styles['TableCellCenter']),
             Paragraph(str(summary.get("total_entries", 0)), styles['TableCellCenter']),
             Paragraph(str(summary.get("uploaded_bills_count", 0)), styles['TableCellCenter']),
-            Paragraph(f"<font color='#15803d'><b>₹ {summary.get('formatted_total_amount', '0.00')}</b></font>", styles['TableCellCenter'])
+            Paragraph(f"<font color='#15803d'><b>Rs. {summary.get('formatted_total_amount', '0.00')}</b></font>", styles['TableCellCenter'])
         ]
     ]
     st = Table(summary_data, colWidths=[120, 120, 130, 153])
     st.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (-1, 0), ROYAL_BLUE),
-        ('BACKGROUND', (0, 1), (-1, 1), LIGHT_BG),
+        ('BACKGROUND', (0, 0), (-1, 0), SOFT_HEADER_BG),
+        ('LINEBELOW', (0, 0), (-1, 0), 0.9, HEADER_RULE),
+        ('BACKGROUND', (0, 1), (-1, 1), colors.white),
         ('BOX', (0, 0), (-1, -1), 0.75, BORDER_COLOR),
-        ('INNERGRID', (0, 0), (-1, -1), 0.5, LIGHT_BORDER),
+        ('INNERGRID', (0, 1), (-1, -1), 0.5, LIGHT_BORDER),
         ('TOPPADDING', (0, 0), (-1, -1), 5),
         ('BOTTOMPADDING', (0, 0), (-1, -1), 5),
         ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
@@ -557,20 +583,12 @@ def generate_expenses_pdf(expenses, summary, room_number, billing_period, hostel
             Paragraph(_t(e.get("expense_date", "")), styles['TableCell']),
             Paragraph(_t(e.get("category", "")), styles['TableCellBold']),
             Paragraph(_t(e.get("description") or "—", 40), styles['TableCell']),
-            Paragraph(f"₹ {format_inr(e.get('amount'))}", styles['TableCellCenter']),
+            Paragraph(f"Rs. {format_inr(e.get('amount'))}", styles['TableCellCenter']),
             Paragraph("Verified" if e.get("attachment") else "Voucher", styles['TableCellCenter'])
         ])
 
     et = Table(table_data, colWidths=[70, 110, 203, 80, 60])
-    et.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (-1, 0), ROYAL_BLUE),
-        ('BOX', (0, 0), (-1, -1), 0.75, BORDER_COLOR),
-        ('INNERGRID', (0, 0), (-1, -1), 0.5, LIGHT_BORDER),
-        ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, LIGHT_BG]),
-        ('TOPPADDING', (0, 0), (-1, -1), 4),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
-        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-    ]))
+    et.setStyle(create_standard_table_style(pad_v=4))
     story.append(et)
     story.append(Spacer(1, 12))
 
@@ -579,17 +597,10 @@ def generate_expenses_pdf(expenses, summary, room_number, billing_period, hostel
     for cat, amt in summary.get("category_totals", {}).items():
         cat_data.append([
             Paragraph(_t(cat), styles['TableCell']),
-            Paragraph(f"₹ {format_inr(amt)}", styles['TableCellCenter'])
+            Paragraph(f"Rs. {format_inr(amt)}", styles['TableCellCenter'])
         ])
     ct = Table(cat_data, colWidths=[363, 160])
-    ct.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (-1, 0), DARK_SLATE),
-        ('BOX', (0, 0), (-1, -1), 0.75, BORDER_COLOR),
-        ('INNERGRID', (0, 0), (-1, -1), 0.5, LIGHT_BORDER),
-        ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, LIGHT_BG]),
-        ('TOPPADDING', (0, 0), (-1, -1), 4),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
-    ]))
+    ct.setStyle(create_standard_table_style(header_bg=SOFT_TOTAL_BG, pad_v=4))
     story.append(ct)
     story.append(Spacer(1, 15))
 
@@ -642,14 +653,15 @@ def generate_expense_receipt_pdf(expense: dict, hostel_name: str = DEFAULT_HOSTE
         [Paragraph("Expense Description / Particulars", styles['TableHeader']), Paragraph("Total Amount (INR)", styles['TableHeaderCenter'])],
         [
             Paragraph(f"<b>{_t(expense.get('category', ''))}</b><br/>{_t(expense.get('description', 'Official hostel grocery/procurement expense'))}", styles['TableCell']),
-            Paragraph(f"<font size=13 color='#15803d'><b>₹ {amt_formatted}</b></font>", styles['TableCellCenter'])
+            Paragraph(f"<font size=13 color='#15803d'><b>Rs. {amt_formatted}</b></font>", styles['TableCellCenter'])
         ]
     ]
     t_detail = Table(detail_data, colWidths=[373, 150])
     t_detail.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (-1, 0), ROYAL_BLUE),
+        ('BACKGROUND', (0, 0), (-1, 0), SOFT_HEADER_BG),
+        ('LINEBELOW', (0, 0), (-1, 0), 0.9, HEADER_RULE),
         ('BOX', (0, 0), (-1, -1), 0.75, BORDER_COLOR),
-        ('INNERGRID', (0, 0), (-1, -1), 0.5, LIGHT_BORDER),
+        ('INNERGRID', (0, 1), (-1, -1), 0.5, LIGHT_BORDER),
         ('TOPPADDING', (0, 0), (-1, -1), 8),
         ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
         ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
@@ -707,15 +719,7 @@ def generate_reductions_pdf(reductions, billing_period, hostel_name=DEFAULT_HOST
         ])
 
     t = Table(table_data, colWidths=[68, 95, 65, 65, 35, 60, 75, 60])
-    t.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (-1, 0), ROYAL_BLUE),
-        ('BOX', (0, 0), (-1, -1), 0.75, BORDER_COLOR),
-        ('INNERGRID', (0, 0), (-1, -1), 0.5, LIGHT_BORDER),
-        ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, LIGHT_BG]),
-        ('TOPPADDING', (0, 0), (-1, -1), 4),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
-        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-    ]))
+    t.setStyle(create_standard_table_style(pad_v=4))
     story.append(t)
     return build_pdf_buffer(story)
 
@@ -753,14 +757,6 @@ def generate_student_list_pdf(students, hostel_name=DEFAULT_HOSTEL_NAME):
         ])
 
     t = Table(table_data, colWidths=[80, 100, 120, 73, 40, 60, 50])
-    t.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (-1, 0), ROYAL_BLUE),
-        ('BOX', (0, 0), (-1, -1), 0.75, BORDER_COLOR),
-        ('INNERGRID', (0, 0), (-1, -1), 0.5, LIGHT_BORDER),
-        ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, LIGHT_BG]),
-        ('TOPPADDING', (0, 0), (-1, -1), 4),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
-        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-    ]))
+    t.setStyle(create_standard_table_style(pad_v=4))
     story.append(t)
     return build_pdf_buffer(story)

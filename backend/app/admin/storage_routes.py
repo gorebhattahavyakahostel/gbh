@@ -324,18 +324,22 @@ def export_database_pdf():
     """Generate and download a comprehensive executive PDF master archive."""
     styles = getSampleStyleSheet()
     
-    ROYAL_BLUE = colors.HexColor('#1e40af')
+    ROYAL_BLUE = colors.HexColor('#1d4ed8')
+    NAVY_TEXT = colors.HexColor('#1e3a8a')
     DARK_SLATE = colors.HexColor('#0f172a')
     MUTED_SLATE = colors.HexColor('#475569')
+    LIGHT_BLUE = colors.HexColor('#eff6ff')
+    SOFT_SLATE = colors.HexColor('#f1f5f9')
     LIGHT_BG = colors.HexColor('#f8fafc')
     BORDER_COLOR = colors.HexColor('#cbd5e1')
+    HEADER_RULE = colors.HexColor('#93c5fd')
     LIGHT_BORDER = colors.HexColor('#e2e8f0')
 
-    styles.add(ParagraphStyle(name='ArchiveBannerTitle', fontName='Helvetica-Bold', fontSize=15, leading=19, textColor=colors.white))
-    styles.add(ParagraphStyle(name='ArchiveBannerSub', fontName='Helvetica', fontSize=9, leading=12, textColor=colors.HexColor('#dbeafe')))
-    styles.add(ParagraphStyle(name='ArchiveSection', fontName='Helvetica-Bold', fontSize=10.5, leading=14, textColor=ROYAL_BLUE))
-    styles.add(ParagraphStyle(name='ArchiveHeader', fontName='Helvetica-Bold', fontSize=8, leading=10, textColor=colors.white))
-    styles.add(ParagraphStyle(name='ArchiveHeaderCenter', fontName='Helvetica-Bold', fontSize=8, leading=10, textColor=colors.white, alignment=1))
+    styles.add(ParagraphStyle(name='ArchiveBannerTitle', fontName='Helvetica-Bold', fontSize=15, leading=19, textColor=DARK_SLATE))
+    styles.add(ParagraphStyle(name='ArchiveBannerSub', fontName='Helvetica', fontSize=9, leading=12, textColor=MUTED_SLATE))
+    styles.add(ParagraphStyle(name='ArchiveSection', fontName='Helvetica-Bold', fontSize=10.5, leading=14, textColor=NAVY_TEXT))
+    styles.add(ParagraphStyle(name='ArchiveHeader', fontName='Helvetica-Bold', fontSize=8, leading=10, textColor=NAVY_TEXT))
+    styles.add(ParagraphStyle(name='ArchiveHeaderCenter', fontName='Helvetica-Bold', fontSize=8, leading=10, textColor=NAVY_TEXT, alignment=1))
     styles.add(ParagraphStyle(name='ArchiveCell', fontName='Helvetica', fontSize=7.5, leading=9.5, textColor=DARK_SLATE))
     styles.add(ParagraphStyle(name='ArchiveCellBold', fontName='Helvetica-Bold', fontSize=7.5, leading=9.5, textColor=DARK_SLATE))
     styles.add(ParagraphStyle(name='ArchiveCellCenter', fontName='Helvetica', fontSize=7.5, leading=9.5, textColor=DARK_SLATE, alignment=1))
@@ -343,20 +347,22 @@ def export_database_pdf():
 
     story = []
 
-    # 1. Top Banner
+    # 1. Top Banner (Clean Light Theme)
     banner_data = [
         [
             Paragraph("<b>GORE BHATTA HAVYAKA HOSTEL (GBH)</b>", styles['ArchiveBannerTitle']),
-            Paragraph("<b>GBH ARCHIVE</b>", styles['ArchiveBannerTitle'])
+            Paragraph("<font color='#1d4ed8'><b>GBH ARCHIVE</b></font>", styles['ArchiveBannerTitle'])
         ],
         [
             Paragraph("COMPLETE MASTER INSTITUTIONAL DATABASE ARCHIVE & AUDIT REPORT", styles['ArchiveBannerSub']),
             Paragraph(datetime.now().strftime("%d/%m/%Y %H:%M"), styles['ArchiveBannerSub'])
         ]
     ]
-    t_banner = Table(banner_data, colWidths=[420, 103])
+    t_banner = Table(banner_data, colWidths=[410, 113])
     t_banner.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (-1, -1), ROYAL_BLUE),
+        ('BACKGROUND', (0, 0), (-1, -1), LIGHT_BLUE),
+        ('BOX', (0, 0), (-1, -1), 0.75, BORDER_COLOR),
+        ('LINEBELOW', (0, -1), (-1, -1), 1.75, ROYAL_BLUE),
         ('TOPPADDING', (0, 0), (-1, -1), 8),
         ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
         ('LEFTPADDING', (0, 0), (-1, -1), 12),
@@ -418,9 +424,10 @@ def export_database_pdf():
         ])
     t_users = Table(user_table, colWidths=[110, 140, 163, 60, 50])
     t_users.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (-1, 0), ROYAL_BLUE),
+        ('BACKGROUND', (0, 0), (-1, 0), LIGHT_BLUE),
+        ('LINEBELOW', (0, 0), (-1, 0), 0.9, HEADER_RULE),
         ('BOX', (0, 0), (-1, -1), 0.5, BORDER_COLOR),
-        ('INNERGRID', (0, 0), (-1, -1), 0.5, LIGHT_BORDER),
+        ('INNERGRID', (0, 1), (-1, -1), 0.5, LIGHT_BORDER),
         ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, LIGHT_BG]),
         ('TOPPADDING', (0, 0), (-1, -1), 3),
         ('BOTTOMPADDING', (0, 0), (-1, -1), 3),
@@ -445,14 +452,15 @@ def export_database_pdf():
             Paragraph(_t(s.get("name", ""), 20), styles['ArchiveCell']),
             Paragraph(_t(s.get("email", "")), styles['ArchiveCell']),
             Paragraph(_t(s.get("hostel_room_number", "")), styles['ArchiveCellCenter']),
-            Paragraph(f"₹ {clean_num(s.get('monthly_rent', 0)):,.0f}", styles['ArchiveCellCenter']),
+            Paragraph(f"Rs. {clean_num(s.get('monthly_rent', 0)):,.0f}", styles['ArchiveCellCenter']),
             Paragraph(_t(s.get("account_status", "")).upper(), styles['ArchiveCellCenter'])
         ])
     t_stu = Table(stu_table, colWidths=[75, 115, 178, 45, 55, 55])
     t_stu.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (-1, 0), ROYAL_BLUE),
+        ('BACKGROUND', (0, 0), (-1, 0), LIGHT_BLUE),
+        ('LINEBELOW', (0, 0), (-1, 0), 0.9, HEADER_RULE),
         ('BOX', (0, 0), (-1, -1), 0.5, BORDER_COLOR),
-        ('INNERGRID', (0, 0), (-1, -1), 0.5, LIGHT_BORDER),
+        ('INNERGRID', (0, 1), (-1, -1), 0.5, LIGHT_BORDER),
         ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, LIGHT_BG]),
         ('TOPPADDING', (0, 0), (-1, -1), 3),
         ('BOTTOMPADDING', (0, 0), (-1, -1), 3),
@@ -476,13 +484,14 @@ def export_database_pdf():
             Paragraph(f"R-{_t(exp.get('room_number', ''))}", styles['ArchiveCellCenter']),
             Paragraph(_t(exp.get("category", ""), 18), styles['ArchiveCellBold']),
             Paragraph(_t(exp.get("description") or "—", 35), styles['ArchiveCell']),
-            Paragraph(f"₹ {clean_num(exp.get('amount', 0)):,.2f}", styles['ArchiveCellCenter'])
+            Paragraph(f"Rs. {clean_num(exp.get('amount', 0)):,.2f}", styles['ArchiveCellCenter'])
         ])
     t_exp = Table(exp_table, colWidths=[65, 45, 100, 213, 100])
     t_exp.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (-1, 0), DARK_SLATE),
+        ('BACKGROUND', (0, 0), (-1, 0), SOFT_SLATE),
+        ('LINEBELOW', (0, 0), (-1, 0), 0.9, BORDER_COLOR),
         ('BOX', (0, 0), (-1, -1), 0.5, BORDER_COLOR),
-        ('INNERGRID', (0, 0), (-1, -1), 0.5, LIGHT_BORDER),
+        ('INNERGRID', (0, 1), (-1, -1), 0.5, LIGHT_BORDER),
         ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, LIGHT_BG]),
         ('TOPPADDING', (0, 0), (-1, -1), 3),
         ('BOTTOMPADDING', (0, 0), (-1, -1), 3),
@@ -509,9 +518,10 @@ def export_database_pdf():
         ])
     t_aud = Table(aud_table, colWidths=[110, 140, 163, 110])
     t_aud.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#334155')),
+        ('BACKGROUND', (0, 0), (-1, 0), SOFT_SLATE),
+        ('LINEBELOW', (0, 0), (-1, 0), 0.9, BORDER_COLOR),
         ('BOX', (0, 0), (-1, -1), 0.5, BORDER_COLOR),
-        ('INNERGRID', (0, 0), (-1, -1), 0.5, LIGHT_BORDER),
+        ('INNERGRID', (0, 1), (-1, -1), 0.5, LIGHT_BORDER),
         ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, LIGHT_BG]),
         ('TOPPADDING', (0, 0), (-1, -1), 3),
         ('BOTTOMPADDING', (0, 0), (-1, -1), 3),
