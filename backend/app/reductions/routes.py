@@ -17,8 +17,20 @@ MAX_REDUCTION_DAYS = 31
 _ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
+def _prev_next_month_bounds(period_str: str):
+    """Return (first_day_of_prev_month, last_day_of_next_month) for a 'YYYY-MM' period."""
+    import calendar
+    year, month = (int(p) for p in period_str.split("-"))
+    prev_y, prev_m = (year - 1, 12) if month == 1 else (year, month - 1)
+    next_y, next_m = (year + 1, 1) if month == 12 else (year, month + 1)
+    from datetime import date as dt_date
+    prev_start = dt_date(prev_y, prev_m, 1)
+    next_end = dt_date(next_y, next_m, calendar.monthrange(next_y, next_m)[1])
+    return prev_start, next_end
+
+
 def _parse_and_validate_reduction_dates(from_date_str, to_date_str, period, min_days):
-    """Parse strict YYYY-MM-DD dates and enforce period, min, and max duration bounds."""
+    """Parse strict YYYY-MM-DD dates and enforce 3-month window, period, min, and max bounds."""
     if not _ISO_DATE_RE.match(from_date_str) or not _ISO_DATE_RE.match(to_date_str):
         return None, None, 0, error_response("Invalid date format. Expected YYYY-MM-DD.", 400)
 
@@ -31,12 +43,20 @@ def _parse_and_validate_reduction_dates(from_date_str, to_date_str, period, min_
     if from_d >= to_d:
         return None, None, 0, error_response("From Date must be strictly earlier than To Date.", 400)
 
-    if period and not is_date_in_period(from_d + timedelta(days=1), period):
-        return None, None, 0, error_response(
-            f"Reduction dates must start within the current calendar month ({period}): the first day away "
-            "must be in this month. An absence may continue into later months.",
-            400
-        )
+    if period:
+        prev_start, next_end = _prev_next_month_bounds(period)
+        if from_d < prev_start or to_d > next_end:
+            return None, None, 0, error_response(
+                f"Invalid date range: only previous, current, and next month dates "
+                f"({prev_start.isoformat()} to {next_end.isoformat()}) are allowed.",
+                400
+            )
+        if not is_date_in_period(from_d + timedelta(days=1), period):
+            return None, None, 0, error_response(
+                f"Reduction dates must start within the current calendar month ({period}): the first day away "
+                "must be in this month. An absence may continue into next month.",
+                400
+            )
 
     total_days = calculate_in_between_days(from_d, to_d)
     if total_days < min_days:

@@ -530,10 +530,20 @@ def test_reduction_rejects_absurd_future_and_invalid_dates(client):
     aarav = token_for(client, *AARAV)
     period = get_current_billing_period()
 
-    # Duration exceeding 31 days (e.g. 32+ days or far-future typo year like 2222-12-08) is rejected
+    # Old dates (e.g. 2022-12-12 to 2023-01-13 = 31 days) are rejected
+    old_dates = client.post("/api/v1/reductions/apply", headers=auth(aarav), json={
+        "from_date": "2022-12-12",
+        "to_date": "2023-01-13",
+        "reason": "Old year",
+    })
+    assert old_dates.status_code == 400
+    assert "previous, current, and next month" in old_dates.get_json()["error"].lower()
+
+    # Duration exceeding 31 days within the 3-month window is rejected
+    next_y, next_m = (int(period[:4]) + 1, 1) if period.endswith("-12") else (int(period[:4]), int(period[5:]) + 1)
     over_max = client.post("/api/v1/reductions/apply", headers=auth(aarav), json={
         "from_date": f"{period}-01",
-        "to_date": "2099-01-01",
+        "to_date": f"{next_y:04d}-{next_m:02d}-20",
         "reason": "Too long",
     })
     assert over_max.status_code == 400
@@ -546,7 +556,7 @@ def test_reduction_rejects_absurd_future_and_invalid_dates(client):
         "reason": "Typo year",
     })
     assert far_future.status_code == 400
-    assert "cannot exceed" in far_future.get_json()["error"].lower()
+    assert "previous, current, and next month" in far_future.get_json()["error"].lower()
 
     # Non-existent calendar date or malformed year is rejected
     bad_cal = client.post("/api/v1/reductions/apply", headers=auth(aarav), json={

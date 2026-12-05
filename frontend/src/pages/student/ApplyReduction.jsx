@@ -28,8 +28,14 @@ function getPeriodFromBounds(period) {
   const [y, m] = period.split('-').map(Number);
   const firstDay = `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-01`;
   const lastDate = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+  const prevY = m === 1 ? y - 1 : y;
+  const prevM = m === 1 ? 12 : m - 1;
+  const nextY = m === 12 ? y + 1 : y;
+  const nextM = m === 12 ? 1 : m + 1;
+  const prevMonthStart = `${String(prevY).padStart(4, '0')}-${String(prevM).padStart(2, '0')}-01`;
+  const nextMonthEnd = new Date(Date.UTC(nextY, nextM, 0)).toISOString().slice(0, 10);
   // First day away (fromDate + 1) must fall in `period`, so fromDate can start 1 day before the 1st
-  return { fromMin: addIsoDays(firstDay, -1), fromMax: lastDate };
+  return { fromMin: addIsoDays(firstDay, -1), fromMax: lastDate, prevMonthStart, nextMonthEnd };
 }
 
 export default function ApplyReduction() {
@@ -68,12 +74,14 @@ export default function ApplyReduction() {
       .catch(() => {});
   }, []);
 
-  const { fromMin, fromMax } = getPeriodFromBounds(billingPeriod);
+  const { fromMin, fromMax, prevMonthStart, nextMonthEnd } = getPeriodFromBounds(billingPeriod);
   const parsedFrom = parseStrictIsoDate(fromDate);
   const parsedTo = parseStrictIsoDate(toDate);
   const fromInBounds = Boolean(parsedFrom && fromDate >= fromMin && fromDate <= fromMax);
   const toMin = addIsoDays(fromInBounds ? fromDate : fromMin, minDays + 1);
-  const toMax = addIsoDays(fromInBounds ? fromDate : fromMax, maxDays + 1);
+  const maxByDuration = addIsoDays(fromInBounds ? fromDate : fromMax, maxDays + 1);
+  const toMax = maxByDuration && maxByDuration < nextMonthEnd ? maxByDuration : nextMonthEnd;
+  const toInBounds = Boolean(parsedTo && toDate >= prevMonthStart && toDate <= toMax && (!parsedFrom || parsedTo > parsedFrom));
 
   // Calculate in-between calendar days: exclusive of both start and end days
   // Example: 22/11/2026 to 29/11/2026 = 6 days
@@ -84,9 +92,14 @@ export default function ApplyReduction() {
     calculatedDays = Math.max(0, diffDays - 1);
   }
   const exceedsMaxDays = calculatedDays > maxDays;
-  const hasInvalidDates = Boolean(
+  const outOfMonthWindow = Boolean(
     (fromDate && !fromInBounds) ||
-    (toDate && (!parsedTo || (parsedFrom && parsedTo <= parsedFrom) || exceedsMaxDays))
+    (toDate && (!parsedTo || toDate < prevMonthStart || toDate > nextMonthEnd))
+  );
+  const hasInvalidDates = Boolean(
+    outOfMonthWindow ||
+    (toDate && !toInBounds) ||
+    exceedsMaxDays
   );
 
   const handleSubmit = async (e) => {
@@ -106,6 +119,11 @@ export default function ApplyReduction() {
 
     if (!parsedTo || parsedTo <= parsedFrom) {
       setError('Please enter a valid To Date strictly after From Date.');
+      return;
+    }
+
+    if (outOfMonthWindow) {
+      setError(`Only previous, current, and next month dates (${prevMonthStart} to ${nextMonthEnd}) are allowed.`);
       return;
     }
 
@@ -196,8 +214,17 @@ export default function ApplyReduction() {
                 max={fromMax}
                 value={fromDate}
                 onChange={(e) => setFromDate(e.target.value)}
-                className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50"
+                className={`w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 disabled:opacity-50 ${
+                  fromDate && !fromInBounds
+                    ? 'border-rose-500 focus:ring-rose-500'
+                    : 'border-slate-200 dark:border-slate-700 focus:ring-blue-500'
+                }`}
               />
+              {fromDate && !fromInBounds && (
+                <p className="text-[11px] text-rose-500 mt-1">
+                  Old or out-of-range date. Allowed: {fromMin} to {fromMax}.
+                </p>
+              )}
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1.5">
@@ -211,8 +238,17 @@ export default function ApplyReduction() {
                 max={toMax}
                 value={toDate}
                 onChange={(e) => setToDate(e.target.value)}
-                className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50"
+                className={`w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 disabled:opacity-50 ${
+                  toDate && !toInBounds
+                    ? 'border-rose-500 focus:ring-rose-500'
+                    : 'border-slate-200 dark:border-slate-700 focus:ring-blue-500'
+                }`}
               />
+              {toDate && !toInBounds && (
+                <p className="text-[11px] text-rose-500 mt-1">
+                  Only previous, current, and next month dates up to {toMax} are allowed.
+                </p>
+              )}
             </div>
           </div>
 
@@ -223,14 +259,17 @@ export default function ApplyReduction() {
               <span>Calculated In-Between Duration:</span>
             </div>
             <div className="text-right">
-              <span className={`text-lg font-bold ${exceedsMaxDays ? 'text-rose-600 dark:text-rose-400' : calculatedDays >= minDays ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-white'}`}>
-                {calculatedDays} Days
+              <span className={`text-lg font-bold ${hasInvalidDates ? 'text-rose-600 dark:text-rose-400' : calculatedDays >= minDays ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-white'}`}>
+                {hasInvalidDates ? 'Invalid Date Range' : `${calculatedDays} Days`}
               </span>
-              {calculatedDays > 0 && calculatedDays < minDays && (
+              {!hasInvalidDates && calculatedDays > 0 && calculatedDays < minDays && (
                 <p className="text-[11px] text-rose-500">Minimum {minDays} in-between days required</p>
               )}
               {exceedsMaxDays && (
                 <p className="text-[11px] text-rose-500">Maximum {maxDays} days allowed — please enter a valid date</p>
+              )}
+              {outOfMonthWindow && (
+                <p className="text-[11px] text-rose-500">Only previous, current &amp; next month dates are valid</p>
               )}
             </div>
           </div>
