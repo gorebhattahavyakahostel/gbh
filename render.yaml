@@ -17,7 +17,7 @@ services:
       - key: CORS_ORIGIN
         value: "*"
       - key: FRONTEND_URL
-        value: https://gbh-bqq.pages.dev
+        value: https://gorebhattahavyakahostel.pages.dev
       - key: MAIL_FROM
         value: amsubbaraya2029@gmail.com
       - key: MAIL_FROM_NAME

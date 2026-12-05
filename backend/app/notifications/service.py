@@ -283,7 +283,7 @@ def send_email(to_email: str, subject: str, html_body: str, text_body: str = Non
 
 def get_base_email_template(title: str, content_html: str) -> str:
     """Return standard responsive branded GBH email template."""
-    portal_url = esc((Config.FRONTEND_URL or "https://gbh-bqq.pages.dev").rstrip("/") + "/")
+    portal_url = esc((Config.FRONTEND_URL or "https://gorebhattahavyakahostel.pages.dev").rstrip("/") + "/")
     return f"""
     <!DOCTYPE html>
     <html>
