@@ -449,11 +449,17 @@ def test_two_pdfs_generated_uploaded_and_fifth_of_month_deadline(client, admin_t
     assert archived["expenses_drive_file_name"] == "GBH_Monthly_Expenses_November_2028.pdf"
     assert archived["expenses_drive_file_id"] in fake_drive_and_config.files
 
-    # Verify 5th-of-next-month deadline helper for production (reference_now=None)
+    # Verify 5-day approval deadline (never 30+ days)
     early_utc = datetime(2028, 12, 1, 0, 5, tzinfo=timezone.utc)
     due = archive_service._compute_approval_deadline("2028-11", early_utc, None, 5)
-    due_ist = due.astimezone(ZoneInfo("Asia/Kolkata"))
-    assert (due_ist.year, due_ist.month, due_ist.day, due_ist.hour) == (2028, 12, 5, 0)
+    assert (due - early_utc) == timedelta(days=5)
+
+    # Verify duplicate approve / upload is strictly prohibited (409 Conflict + single Drive file each)
+    dup_res = client.post("/api/v1/monthly-archives/2028-11/approve", headers=_auth(admin_token), json={"remarks": "dup"})
+    assert dup_res.status_code == 409
+    nov_files = [f for f in fake_drive_and_config.files.values() if f.get("mimeType") == "application/pdf"]
+    assert sum(1 for f in nov_files if f["name"] == "GBH_Report_November_2028.pdf") == 1
+    assert sum(1 for f in nov_files if f["name"] == "GBH_Monthly_Expenses_November_2028.pdf") == 1
 
     # Verify /api/v1/monthly-archives returns recent_uploaded capped at 3 newest ARCHIVED months
     for p in ("2028-08", "2028-09", "2028-10"):
@@ -463,3 +469,14 @@ def test_two_pdfs_generated_uploaded_and_fifth_of_month_deadline(client, admin_t
     assert listed.status_code == 200
     recent = listed.get_json()["data"]["recent_uploaded"]
     assert [r["period"] for r in recent] == ["2028-11", "2028-10", "2028-09"]
+
+    # Verify production mode blocks manual /generate and active/current months
+    monkeypatch_app_testing = client.application.config["TESTING"]
+    try:
+        client.application.config["TESTING"] = False
+        r_manual = client.post("/api/v1/monthly-archives/generate", headers=_auth(admin_token), json={"period": "2026-11"})
+        assert r_manual.status_code == 403
+        with pytest.raises(archive_service.ArchiveWorkflowConflict):
+            archive_service.generate_monthly_archive_report("2099-12")
+    finally:
+        client.application.config["TESTING"] = monkeypatch_app_testing

@@ -154,7 +154,14 @@ def _serve_monthly_archive_pdf(period: str, as_attachment: bool):
 @jwt_required
 @roles_required("admin")
 def admin_generate_monthly_archive():
-    """Authorized Admin endpoint to initiate or regenerate a monthly archive report draft."""
+    """Automated-only in production: manual draft generation is disabled outside test environments."""
+    from flask import current_app
+    if not current_app.config.get("TESTING"):
+        return error_response(
+            "Manual draft generation is disabled. Archive PDFs generate automatically once the billing month closes into read-only history.",
+            403,
+        )
+
     data = request.get_json(silent=True) or {}
     period = (data.get("period") or get_previous_calendar_period()).strip()
     regenerate = bool(data.get("regenerate", False))

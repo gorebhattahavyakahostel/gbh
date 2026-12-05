@@ -14,7 +14,6 @@ import {
   FolderArchive,
   Loader2,
   X,
-  PlusCircle,
 } from 'lucide-react';
 import api from '../api/client';
 import StatusBadge from './common/StatusBadge';
@@ -54,10 +53,6 @@ export default function MonthlyArchivesSection({ compact = false }) {
   const [rejectModal, setRejectModal] = useState(null); // report doc
   const [rejectReason, setRejectReason] = useState('');
 
-  // Generate Modal
-  const [showGenerateModal, setShowGenerateModal] = useState(false);
-  const [generatePeriod, setGeneratePeriod] = useState('');
-
   const fetchArchives = async () => {
     try {
       const params = new URLSearchParams();
@@ -74,9 +69,6 @@ export default function MonthlyArchivesSection({ compact = false }) {
         setYears(d.years || []);
         setDriveConfig(d.drive_config || null);
         setPreviousPeriod(d.previous_calendar_period || '');
-        if (!generatePeriod && d.previous_calendar_period) {
-          setGeneratePeriod(d.previous_calendar_period);
-        }
       }
     } catch (err) {
       setFeedback({
@@ -128,23 +120,36 @@ export default function MonthlyArchivesSection({ compact = false }) {
     }
   };
 
-  const handleDownload = async (rep, docType = 'report') => {
+  const triggerPdfBlobDownload = (blobData, filename) => {
+    const url = window.URL.createObjectURL(new Blob([blobData], { type: 'application/pdf' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.setAttribute('download', filename);
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+  };
+
+  const handleDownload = async (rep) => {
     setBusyPeriod(rep.period);
     try {
-      const res = await api.get(`/monthly-archives/${rep.period}/download?doc=${docType}`, { responseType: 'blob' });
-      const url = window.URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }));
-      const a = document.createElement('a');
-      a.href = url;
-      const downloadName = docType === 'expenses'
-        ? (rep.expenses_filename || `GBH_Monthly_Expenses_${rep.period}.pdf`)
-        : (rep.filename || `GBH_Report_${rep.period}.pdf`);
-      a.setAttribute('download', downloadName);
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.URL.revokeObjectURL(url);
+      const [reportRes, expensesRes] = await Promise.all([
+        api.get(`/monthly-archives/${rep.period}/download?doc=report`, { responseType: 'blob' }),
+        api.get(`/monthly-archives/${rep.period}/download?doc=expenses`, { responseType: 'blob' }),
+      ]);
+      triggerPdfBlobDownload(
+        reportRes.data,
+        rep.filename || `GBH_Report_${rep.period}.pdf`
+      );
+      setTimeout(() => {
+        triggerPdfBlobDownload(
+          expensesRes.data,
+          rep.expenses_filename || `GBH_Monthly_Expenses_${rep.period}.pdf`
+        );
+      }, 200);
     } catch (err) {
-      showToast('error', err.response?.data?.error || 'Failed to download monthly archive PDF.');
+      showToast('error', err.response?.data?.error || 'Failed to download monthly archive PDFs.');
     } finally {
       setBusyPeriod('');
     }
@@ -186,44 +191,6 @@ export default function MonthlyArchivesSection({ compact = false }) {
     }
   };
 
-  const handleRegenerate = async (rep) => {
-    if (!window.confirm(`Regenerate the monthly PDF draft for ${rep.month_label}? This resets its 5-day approval window.`)) {
-      return;
-    }
-    setBusyPeriod(rep.period);
-    try {
-      const res = await api.post('/monthly-archives/generate', {
-        period: rep.period,
-        regenerate: true,
-      });
-      showToast('success', res.data.message || 'Monthly report draft regenerated.');
-      await fetchArchives();
-    } catch (err) {
-      showToast('error', err.response?.data?.error || 'Failed to regenerate draft.');
-    } finally {
-      setBusyPeriod('');
-    }
-  };
-
-  const handleGenerateManual = async (e) => {
-    e.preventDefault();
-    if (!generatePeriod.trim()) return;
-    setBusyPeriod(generatePeriod.trim());
-    try {
-      const res = await api.post('/monthly-archives/generate', {
-        period: generatePeriod.trim(),
-        regenerate: false,
-      });
-      setShowGenerateModal(false);
-      showToast('success', res.data.message || 'Monthly report generated.');
-      await fetchArchives();
-    } catch (err) {
-      showToast('error', err.response?.data?.error || 'Failed to generate monthly report.');
-    } finally {
-      setBusyPeriod('');
-    }
-  };
-
   const handleRetryUpload = async (rep) => {
     setBusyPeriod(rep.period);
     try {
@@ -256,7 +223,7 @@ export default function MonthlyArchivesSection({ compact = false }) {
               Monthly Reports &amp; Archives
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Automated 2-PDF generation when a month closes to history, manual approval or 5th-of-month auto-upload to Google Drive
+              Automatically generates 2 PDFs once a month closes into read-only history; awaits Admin approval or auto-uploads to Google Drive after 5 days
             </p>
           </div>
         </div>
@@ -274,17 +241,6 @@ export default function MonthlyArchivesSection({ compact = false }) {
               Drive: {driveConfig.enabled && driveConfig.credentials_configured ? 'Connected' : driveConfig.enabled ? 'Credentials Missing' : 'Disabled / Standby'}
             </span>
           )}
-          <button
-            type="button"
-            onClick={() => {
-              setGeneratePeriod(previousPeriod || generatePeriod);
-              setShowGenerateModal(true);
-            }}
-            className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer"
-          >
-            <PlusCircle className="w-3.5 h-3.5" />
-            <span>Generate Month Draft</span>
-          </button>
           <button
             type="button"
             onClick={fetchArchives}
@@ -323,7 +279,7 @@ export default function MonthlyArchivesSection({ compact = false }) {
             return (
               <div
                 key={rep.period}
-                className={`p-4 rounded-2xl border flex flex-col xl:flex-row xl:items-center justify-between gap-4 ${
+                className={`p-4 rounded-2xl border flex flex-col gap-3 ${
                   rep.status === 'PENDING_APPROVAL'
                     ? 'bg-amber-50/60 dark:bg-amber-950/25 border-amber-200 dark:border-amber-800/70'
                     : rep.status === 'FAILED'
@@ -372,7 +328,7 @@ export default function MonthlyArchivesSection({ compact = false }) {
                   )}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 pt-1">
                   <button
                     type="button"
                     disabled={isBusy}
@@ -381,15 +337,6 @@ export default function MonthlyArchivesSection({ compact = false }) {
                   >
                     <Eye className="w-3.5 h-3.5" />
                     <span>Preview Archive PDF</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isBusy}
-                    onClick={() => handleDownload(rep, 'report')}
-                    className="px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold text-xs rounded-xl flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Download Archive</span>
                   </button>
                   <button
                     type="button"
@@ -403,11 +350,11 @@ export default function MonthlyArchivesSection({ compact = false }) {
                   <button
                     type="button"
                     disabled={isBusy}
-                    onClick={() => handleDownload(rep, 'expenses')}
-                    className="px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold text-xs rounded-xl flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    onClick={() => handleDownload(rep)}
+                    className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs rounded-xl flex items-center gap-1 shadow-xs cursor-pointer disabled:opacity-50"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    <span>Download Expenses</span>
+                    <span>Download Both PDFs</span>
                   </button>
 
                   {(rep.status === 'PENDING_APPROVAL' || rep.status === 'FAILED') && (
@@ -451,16 +398,6 @@ export default function MonthlyArchivesSection({ compact = false }) {
                       <span>Retry Upload</span>
                     </button>
                   )}
-
-                  <button
-                    type="button"
-                    disabled={isBusy}
-                    onClick={() => handleRegenerate(rep)}
-                    className="px-3 py-1.5 bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-300 font-semibold text-xs rounded-xl flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    <span>Regenerate Draft</span>
-                  </button>
                 </div>
               </div>
             );
@@ -550,25 +487,25 @@ export default function MonthlyArchivesSection({ compact = false }) {
                       className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold text-[11px] flex items-center gap-1 cursor-pointer disabled:opacity-50"
                     >
                       <Eye className="w-3 h-3" />
-                      <span>Preview</span>
+                      <span>Archive</span>
                     </button>
                     <button
                       type="button"
                       disabled={isBusy}
-                      onClick={() => handleDownload(rep, 'report')}
+                      onClick={() => handlePreview(rep, 'expenses')}
                       className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold text-[11px] flex items-center gap-1 cursor-pointer disabled:opacity-50"
                     >
-                      <Download className="w-3 h-3" />
-                      <span>Archive PDF</span>
+                      <Eye className="w-3 h-3" />
+                      <span>Expenses</span>
                     </button>
                     <button
                       type="button"
                       disabled={isBusy}
-                      onClick={() => handleDownload(rep, 'expenses')}
-                      className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold text-[11px] flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      onClick={() => handleDownload(rep)}
+                      className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-[11px] flex items-center gap-1 cursor-pointer disabled:opacity-50"
                     >
                       <Download className="w-3 h-3" />
-                      <span>Expenses PDF</span>
+                      <span>Download PDFs</span>
                     </button>
                   </div>
                 </div>
@@ -617,7 +554,7 @@ export default function MonthlyArchivesSection({ compact = false }) {
         </div>
       ) : reports.length === 0 ? (
         <div className="p-8 text-center rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 text-xs text-slate-500">
-          No monthly archive reports found yet. Automated generation triggers on the 1st of each month at 6:00 AM IST, or click <strong>Generate Month Draft</strong> to create one now.
+          No monthly archive reports found yet. Both PDFs generate automatically once a billing month closes into read-only history.
         </div>
       ) : (
         <div className="overflow-x-auto">
@@ -723,20 +660,12 @@ export default function MonthlyArchivesSection({ compact = false }) {
                         <button
                           type="button"
                           disabled={isBusy}
-                          onClick={() => handleDownload(rep, 'report')}
-                          title="Download Complete Archive PDF"
-                          className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer"
+                          onClick={() => handleDownload(rep)}
+                          title="Download Both Monthly PDFs"
+                          className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
                         >
                           <Download className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => handleDownload(rep, 'expenses')}
-                          title="Download Monthly Expenses PDF"
-                          className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-semibold cursor-pointer"
-                        >
-                          Exp PDF
+                          <span>Download PDFs</span>
                         </button>
                         {rep.status === 'FAILED' && (
                           <button
@@ -799,7 +728,8 @@ export default function MonthlyArchivesSection({ compact = false }) {
               Approve &amp; Upload: {approveModal.month_label}
             </h3>
             <p className="text-slate-600 dark:text-slate-300">
-              This will mark <strong>{approveModal.filename}</strong> as approved and upload it immediately to{' '}
+              This will mark <strong>{approveModal.filename}</strong> and{' '}
+              <strong>{approveModal.expenses_filename || `GBH_Monthly_Expenses_${approveModal.period}.pdf`}</strong> as approved and upload both immediately to{' '}
               <code>{driveConfig?.root_folder_name || 'GBH_INSTITUTIONAL_ARCHIVE'}/{approveModal.year}/{approveModal.month_name}</code>.
             </p>
             <div>
@@ -844,7 +774,7 @@ export default function MonthlyArchivesSection({ compact = false }) {
               Reject Monthly Report: {rejectModal.month_label}
             </h3>
             <p className="text-slate-600 dark:text-slate-300">
-              Rejecting halts automatic Google Drive upload after the 5-day deadline. You must regenerate the draft after correcting underlying records.
+              Rejecting halts automatic Google Drive upload after the 5-day deadline.
             </p>
             <div>
               <label className="block font-semibold text-slate-500 mb-1">Rejection Reason (Mandatory) *</label>
@@ -871,49 +801,6 @@ export default function MonthlyArchivesSection({ compact = false }) {
                 className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-semibold rounded-xl cursor-pointer disabled:opacity-50"
               >
                 Confirm Rejection
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Generate Draft Modal */}
-      {showGenerateModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <form
-            onSubmit={handleGenerateManual}
-            className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-6 border border-slate-200 dark:border-slate-800 shadow-2xl space-y-4 text-xs"
-          >
-            <h3 className="text-base font-bold text-slate-900 dark:text-white">
-              Generate Monthly Institutional Report Draft
-            </h3>
-            <p className="text-slate-600 dark:text-slate-300">
-              Select the reporting month (<code>YYYY-MM</code>). This creates a <code>PENDING_APPROVAL</code> draft with a 5-day Admin review window and notifies administrators.
-            </p>
-            <div>
-              <label className="block font-semibold text-slate-500 mb-1">Reporting Month (YYYY-MM)</label>
-              <input
-                type="month"
-                required
-                value={generatePeriod}
-                onChange={(e) => setGeneratePeriod(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
-              />
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowGenerateModal(false)}
-                className="px-4 py-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl font-semibold cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={!generatePeriod || Boolean(busyPeriod)}
-                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl cursor-pointer disabled:opacity-50"
-              >
-                Generate Draft
               </button>
             </div>
           </form>

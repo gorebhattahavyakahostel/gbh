@@ -82,19 +82,39 @@ def _compute_approval_deadline(
     reference_now: datetime | None,
     approval_days: int,
 ) -> datetime:
-    """
-    In production (when `reference_now` is None), schedule auto-upload for the 5th of the
-    month following `period` (00:00 IST) if that 5th is still in the future; otherwise wait
-    `approval_days`. When `reference_now` is explicitly passed (automated tests), keep exact
-    `now_utc + timedelta(days=approval_days)`.
-    """
-    if reference_now is None:
-        dt = datetime.strptime(period, "%Y-%m")
-        ny, nm = (dt.year + 1, 1) if dt.month == 12 else (dt.year, dt.month + 1)
-        fifth_utc = LOCAL_TZ.localize(datetime(ny, nm, 5, 0, 0, 0)).astimezone(timezone.utc)
-        if now_utc < fifth_utc:
-            return fifth_utc
+    """Return the exact N-day (default 5-day) approval deadline from report generation."""
     return now_utc + timedelta(days=approval_days)
+
+
+def _is_testing_context() -> bool:
+    try:
+        from flask import current_app, has_app_context
+        return has_app_context() and bool(current_app.config.get("TESTING"))
+    except Exception:
+        return False
+
+
+def _validate_period_closed_to_history(period: str, now_utc: datetime, reference_now: datetime | None):
+    """
+    Ensure monthly archive PDFs are only generated once a billing month is over and closed
+    into read-only history (never for the active/current or future calendar month).
+    """
+    if _is_testing_context() and reference_now is None:
+        return
+    current_cal_period = now_utc.astimezone(LOCAL_TZ).strftime("%Y-%m")
+    if period >= current_cal_period:
+        raise ArchiveWorkflowConflict(
+            f"Cannot generate archive for {period}: the current/future month is not over yet. "
+            "Reports generate automatically once the month closes into read-only history."
+        )
+    if mongo.db.billing_periods.find_one({"period": period, "status": "active"}, {"_id": 1}):
+        raise ArchiveWorkflowConflict(
+            f"Cannot generate archive for {period}: billing period is still active and not closed to history."
+        )
+    if mongo.db.mess_sessions.find_one({"billing_period": period, "status": "active"}, {"_id": 1}):
+        raise ArchiveWorkflowConflict(
+            f"Cannot generate archive for {period}: mess session is still active and expenses are not read-only yet."
+        )
 
 
 def _fmt_ist(dt: datetime | None) -> str:
@@ -175,10 +195,12 @@ def generate_monthly_archive_report(
     Generate (or idempotently return existing) Monthly Institutional Archive PDF for `period`.
     Returns `(serialized_doc, created_or_regenerated_bool)`.
     """
+    now_utc = _now_utc(reference_now)
+    _validate_period_closed_to_history(period, now_utc, reference_now)
+
     year, month, month_name, filename = build_archive_filename(period)
     expenses_filename = build_expenses_archive_filename(period)
     month_label = f"{month_name} {year}"
-    now_utc = _now_utc(reference_now)
     approval_days = max(1, int(Config.MONTHLY_ARCHIVE_APPROVAL_DAYS))
     deadline_utc = _compute_approval_deadline(period, now_utc, reference_now, approval_days)
 
@@ -372,9 +394,12 @@ def _execute_drive_upload(
             raise ArchiveWorkflowConflict(f"PDF binary missing for {period}; please regenerate the draft first.")
         pdf_bytes = bytes(pdf_raw)
 
-        attempt_num = int(doc.get("retry_count", 0)) + 1
-        mongo.db.monthly_archive_reports.update_one(
-            {"period": period},
+        # Atomically claim upload lock so duplicate/concurrent uploads are strictly prohibited
+        claimed = mongo.db.monthly_archive_reports.find_one_and_update(
+            {
+                "period": period,
+                "status": {"$in": [STATUS_PENDING_APPROVAL, STATUS_APPROVED, STATUS_FAILED]},
+            },
             {
                 "$set": {
                     "status": STATUS_UPLOADING,
@@ -384,6 +409,13 @@ def _execute_drive_upload(
                 }
             },
         )
+        if not claimed:
+            latest = mongo.db.monthly_archive_reports.find_one({"period": period})
+            if latest and latest.get("status") == STATUS_ARCHIVED:
+                return serialize_archive_doc(latest)
+            raise ArchiveWorkflowConflict(f"Upload for {period} is already in progress or blocked.")
+
+        attempt_num = int(claimed.get("retry_count", 0)) + 1
 
         year = int(doc["year"])
         month_name = doc["month_name"]
