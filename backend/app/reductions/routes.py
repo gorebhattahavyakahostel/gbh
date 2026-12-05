@@ -1,3 +1,4 @@
+import re
 from datetime import datetime, timezone, timedelta
 from flask import Blueprint, request, g
 from app.extensions import mongo
@@ -11,6 +12,48 @@ from app.notifications.service import send_email, get_base_email_template, creat
 from app.rotations.session_service import get_current_active_session, active_session_reduction_filter
 
 reductions_bp = Blueprint("reductions", __name__)
+
+MAX_REDUCTION_DAYS = 180
+_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _parse_and_validate_reduction_dates(from_date_str, to_date_str, period, min_days):
+    """Parse strict YYYY-MM-DD dates and enforce period, min, and max duration bounds."""
+    if not _ISO_DATE_RE.match(from_date_str) or not _ISO_DATE_RE.match(to_date_str):
+        return None, None, 0, error_response("Invalid date format. Expected YYYY-MM-DD.", 400)
+
+    try:
+        from_d = parse_date(from_date_str)
+        to_d = parse_date(to_date_str)
+    except ValueError:
+        return None, None, 0, error_response("Invalid calendar date. Please enter a valid date.", 400)
+
+    if from_d >= to_d:
+        return None, None, 0, error_response("From Date must be strictly earlier than To Date.", 400)
+
+    if period and not is_date_in_period(from_d + timedelta(days=1), period):
+        return None, None, 0, error_response(
+            f"Reduction dates must start within the current calendar month ({period}): the first day away "
+            "must be in this month. An absence may continue into later months.",
+            400
+        )
+
+    total_days = calculate_in_between_days(from_d, to_d)
+    if total_days < min_days:
+        return None, None, 0, error_response(
+            f"Minimum reduction duration is {min_days} continuous in-between days. "
+            f"Requested duration is {total_days} days.",
+            400
+        )
+
+    if total_days > MAX_REDUCTION_DAYS:
+        return None, None, 0, error_response(
+            f"Invalid date range: reduction duration cannot exceed {MAX_REDUCTION_DAYS} days "
+            f"(requested {total_days} days).",
+            400
+        )
+
+    return from_d, to_d, total_days, None
 
 
 def _frozen_error(from_date_str, to_date_str):
@@ -30,7 +73,11 @@ def get_lock_status():
     """Check whether reduction submissions are currently locked by administration."""
     cfg = mongo.db.settings.find_one({"key": "system_config"})
     is_locked = bool(cfg.get("reductions_locked", False)) if cfg else False
-    return success_response({"is_locked": is_locked})
+    return success_response({
+        "is_locked": is_locked,
+        "billing_period": get_current_billing_period(),
+        "max_reduction_days": MAX_REDUCTION_DAYS,
+    })
 
 @reductions_bp.route("/toggle-lock", methods=["POST"])
 @jwt_required
@@ -98,41 +145,17 @@ def apply_reduction():
     if not from_date_str or not to_date_str or not reason:
         return error_response("From date, to date, and reason are required.", 400)
 
-    try:
-        from_d = parse_date(from_date_str)
-        to_d = parse_date(to_date_str)
-    except ValueError:
-        return error_response("Invalid date format. Expected YYYY-MM-DD.", 400)
-
-    if from_d >= to_d:
-        return error_response("From Date must be strictly earlier than To Date.", 400)
-
     current_period = get_current_billing_period()
-    # Rule: the absence must START in the current calendar month (its first day away, the day
-    # after the travel date, falls in this month) but may continue into later months, e.g. a
-    # student away from 30/09 to 01/11 is absent for all of October. Each month's bill only
-    # counts its own days.
-    first_day_away = from_d + timedelta(days=1)
-    if not is_date_in_period(first_day_away, current_period):
-        return error_response(
-            f"Reduction dates must start within the current calendar month ({current_period}): the first day away "
-            "must be in this month. An absence may continue into later months.",
-            400
-        )
+    min_days = get_min_reduction_days()
+    from_d, to_d, total_days, date_err = _parse_and_validate_reduction_dates(
+        from_date_str, to_date_str, current_period, min_days
+    )
+    if date_err:
+        return date_err
+
     frozen = _frozen_error(from_date_str, to_date_str)
     if frozen:
         return frozen
-
-    # In-between calendar days calculation (exclusive of from_date and to_date).
-    # The minimum is the Admin setting, with the MIN_REDUCTION_DAYS env value as fallback.
-    total_days = calculate_in_between_days(from_d, to_d)
-    min_days = get_min_reduction_days()
-    if total_days < min_days:
-        return error_response(
-            f"Minimum reduction duration is {min_days} continuous in-between days. "
-            f"Requested duration is {total_days} days.",
-            400
-        )
 
     # Check for duplicate or overlapping requests for this student
     # Active requests are status in ['pending', 'approved']
@@ -438,28 +461,18 @@ def admin_modify_reduction(request_id):
     if not from_date_str or not to_date_str or not remarks:
         return error_response("New From date, To date, and mandatory admin remarks are required.", 400)
 
-    try:
-        from_d = parse_date(from_date_str)
-        to_d = parse_date(to_date_str)
-    except ValueError:
-        return error_response("Invalid date format. Expected YYYY-MM-DD.", 400)
-
-    if from_d >= to_d:
-        return error_response("From Date must be strictly earlier than To Date.", 400)
-
-    # The absence must still start in the reduction's own month (it may continue into later months)
     period = req_doc.get("billing_period")
-    if period and not is_date_in_period(from_d + timedelta(days=1), period):
-        return error_response(f"The first day away must stay within the reduction's billing month ({period}).", 400)
+    min_days = get_min_reduction_days()
+    from_d, to_d, proposed_days, date_err = _parse_and_validate_reduction_dates(
+        from_date_str, to_date_str, period, min_days
+    )
+    if date_err:
+        return date_err
+
     for dates in ((req_doc.get("from_date"), req_doc.get("to_date")), (from_date_str, to_date_str)):
         frozen = _frozen_error(*dates)
         if frozen:
             return frozen
-
-    proposed_days = calculate_in_between_days(from_d, to_d)
-    min_days = get_min_reduction_days()
-    if proposed_days < min_days:
-        return error_response(f"Minimum reduction duration is {min_days} continuous in-between days. Proposed duration is {proposed_days} days.", 400)
 
     # Check date overlap with any other active reduction for this student
     other_requests = mongo.db.reductions.find({

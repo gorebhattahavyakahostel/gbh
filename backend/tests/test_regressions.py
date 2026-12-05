@@ -526,6 +526,35 @@ def test_master_admin_can_schedule_purge_with_password_without_otp(client):
     assert forbidden.status_code == 403
 
 
+def test_reduction_rejects_absurd_future_and_invalid_dates(client):
+    aarav = token_for(client, *AARAV)
+    period = get_current_billing_period()
+
+    # Far-future typo year (e.g. 2222-12-08 -> 71,591 days) is rejected
+    far_future = client.post("/api/v1/reductions/apply", headers=auth(aarav), json={
+        "from_date": f"{period}-03",
+        "to_date": "2222-12-08",
+        "reason": "Typo year",
+    })
+    assert far_future.status_code == 400
+    assert "cannot exceed" in far_future.get_json()["error"].lower()
+
+    # Non-existent calendar date or malformed year is rejected
+    bad_cal = client.post("/api/v1/reductions/apply", headers=auth(aarav), json={
+        "from_date": f"{period}-03",
+        "to_date": "2026-02-30",
+        "reason": "Invalid calendar date",
+    })
+    assert bad_cal.status_code == 400
+
+    bad_year = client.post("/api/v1/reductions/apply", headers=auth(aarav), json={
+        "from_date": f"{period}-03",
+        "to_date": "20261-01-01",
+        "reason": "5-digit year",
+    })
+    assert bad_year.status_code == 400
+
+
 def test_feedback_records_room_and_mobile_and_search_is_literal(client):
     aarav = token_for(client, *AARAV)
     admin = token_for(client, *ADMIN)

@@ -3,6 +3,35 @@ import { useNavigate } from 'react-router-dom';
 import { Calendar, AlertCircle, CheckCircle2, Clock, Lock } from 'lucide-react';
 import api from '../../api/client';
 
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function parseStrictIsoDate(str) {
+  if (!ISO_DATE_RE.test(str || '')) return null;
+  const [y, m, d] = str.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
+  return dt;
+}
+
+function addIsoDays(isoStr, days) {
+  const dt = parseStrictIsoDate(isoStr);
+  if (!dt) return '';
+  dt.setUTCDate(dt.getUTCDate() + days);
+  return dt.toISOString().slice(0, 10);
+}
+
+function getPeriodFromBounds(period) {
+  if (!/^\d{4}-\d{2}$/.test(period || '')) {
+    const now = new Date();
+    period = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  }
+  const [y, m] = period.split('-').map(Number);
+  const firstDay = `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-01`;
+  const lastDate = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+  // First day away (fromDate + 1) must fall in `period`, so fromDate can start 1 day before the 1st
+  return { fromMin: addIsoDays(firstDay, -1), fromMax: lastDate };
+}
+
 export default function ApplyReduction() {
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
@@ -13,14 +42,18 @@ export default function ApplyReduction() {
   const [isLocked, setIsLocked] = useState(false);
   // Minimum duration is an Admin setting; 4 days is only the fallback until it loads
   const [minDays, setMinDays] = useState(4);
+  const [maxDays, setMaxDays] = useState(180);
+  const [billingPeriod, setBillingPeriod] = useState('');
   const navigate = useNavigate();
 
   useEffect(() => {
     const checkLockStatus = async () => {
       try {
         const res = await api.get('/reductions/lock-status');
-        if (res.data.success && res.data.data.is_locked) {
-          setIsLocked(true);
+        if (res.data.success) {
+          if (res.data.data.is_locked) setIsLocked(true);
+          if (res.data.data.billing_period) setBillingPeriod(res.data.data.billing_period);
+          if (res.data.data.max_reduction_days) setMaxDays(res.data.data.max_reduction_days);
         }
       } catch (e) {
         // ignore
@@ -35,18 +68,26 @@ export default function ApplyReduction() {
       .catch(() => {});
   }, []);
 
+  const { fromMin, fromMax } = getPeriodFromBounds(billingPeriod);
+  const parsedFrom = parseStrictIsoDate(fromDate);
+  const parsedTo = parseStrictIsoDate(toDate);
+  const fromInBounds = Boolean(parsedFrom && fromDate >= fromMin && fromDate <= fromMax);
+  const toMin = addIsoDays(fromInBounds ? fromDate : fromMin, minDays + 1);
+  const toMax = addIsoDays(fromInBounds ? fromDate : fromMax, maxDays + 1);
+
   // Calculate in-between calendar days: exclusive of both start and end days
   // Example: 22/11/2026 to 29/11/2026 = 6 days
   let calculatedDays = 0;
-  if (fromDate && toDate) {
-    const d1 = new Date(fromDate);
-    const d2 = new Date(toDate);
-    if (d2 > d1) {
-      const diffTime = d2.getTime() - d1.getTime();
-      const diffDays = Math.round(diffTime / (1000 * 3600 * 24));
-      calculatedDays = Math.max(0, diffDays - 1);
-    }
+  if (parsedFrom && parsedTo && parsedTo > parsedFrom) {
+    const diffTime = parsedTo.getTime() - parsedFrom.getTime();
+    const diffDays = Math.round(diffTime / (1000 * 3600 * 24));
+    calculatedDays = Math.max(0, diffDays - 1);
   }
+  const exceedsMaxDays = calculatedDays > maxDays;
+  const hasInvalidDates = Boolean(
+    (fromDate && !fromInBounds) ||
+    (toDate && (!parsedTo || (parsedFrom && parsedTo <= parsedFrom) || exceedsMaxDays))
+  );
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -58,8 +99,23 @@ export default function ApplyReduction() {
       return;
     }
 
+    if (!fromInBounds) {
+      setError(`From Date must start within the current billing month (${fromMin} to ${fromMax}).`);
+      return;
+    }
+
+    if (!parsedTo || parsedTo <= parsedFrom) {
+      setError('Please enter a valid To Date strictly after From Date.');
+      return;
+    }
+
     if (calculatedDays < minDays) {
       setError(`Minimum reduction duration is ${minDays} continuous in-between days (travel dates are not counted).`);
+      return;
+    }
+
+    if (exceedsMaxDays) {
+      setError(`Invalid date range: reduction duration cannot exceed ${maxDays} days.`);
       return;
     }
 
@@ -136,6 +192,8 @@ export default function ApplyReduction() {
                 type="date"
                 required
                 disabled={isLocked}
+                min={fromMin}
+                max={fromMax}
                 value={fromDate}
                 onChange={(e) => setFromDate(e.target.value)}
                 className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50"
@@ -149,6 +207,8 @@ export default function ApplyReduction() {
                 type="date"
                 required
                 disabled={isLocked}
+                min={toMin}
+                max={toMax}
                 value={toDate}
                 onChange={(e) => setToDate(e.target.value)}
                 className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50"
@@ -163,11 +223,14 @@ export default function ApplyReduction() {
               <span>Calculated In-Between Duration:</span>
             </div>
             <div className="text-right">
-              <span className={`text-lg font-bold ${calculatedDays >= minDays ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-white'}`}>
+              <span className={`text-lg font-bold ${exceedsMaxDays ? 'text-rose-600 dark:text-rose-400' : calculatedDays >= minDays ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-white'}`}>
                 {calculatedDays} Days
               </span>
               {calculatedDays > 0 && calculatedDays < minDays && (
                 <p className="text-[11px] text-rose-500">Minimum {minDays} in-between days required</p>
+              )}
+              {exceedsMaxDays && (
+                <p className="text-[11px] text-rose-500">Maximum {maxDays} days allowed — please enter a valid date</p>
               )}
             </div>
           </div>
@@ -189,7 +252,7 @@ export default function ApplyReduction() {
 
           <button
             type="submit"
-            disabled={loading || calculatedDays < minDays || isLocked}
+            disabled={loading || calculatedDays < minDays || hasInvalidDates || isLocked}
             className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl text-sm shadow-md transition-colors disabled:opacity-50 cursor-pointer"
           >
             {loading ? 'Submitting...' : isLocked ? 'Applications Locked' : 'Submit Reduction Request'}
