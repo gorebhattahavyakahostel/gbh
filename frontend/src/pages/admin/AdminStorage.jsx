@@ -4,9 +4,13 @@ import {
   ShieldAlert, Clock, CheckCircle2, AlertCircle, RefreshCw, Loader2, KeyRound, X, Check
 } from 'lucide-react';
 import api from '../../api/client';
+import { useAuth } from '../../context/AuthContext';
 import { formatDateTime } from '../../utils/dateFormat';
 
 export default function AdminStorage() {
+  const { user } = useAuth();
+  const isMasterAdmin = user?.email?.toLowerCase() === 'admin@gbh.local';
+
   const [stats, setStats] = useState(null);
   const [purgeInfo, setPurgeInfo] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -19,6 +23,7 @@ export default function AdminStorage() {
   const [otpSessionId, setOtpSessionId] = useState('');
   const [otpSentTo, setOtpSentTo] = useState('');
   const [otpCode, setOtpCode] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
   const [confirmPhrase, setConfirmPhrase] = useState('');
   const [submittingPurge, setSubmittingPurge] = useState(false);
   const [cancellingPurge, setCancellingPurge] = useState(false);
@@ -88,10 +93,11 @@ export default function AdminStorage() {
   };
 
   const handleOpenPurgeModal = () => {
-    setPurgeStep(1);
+    setPurgeStep(isMasterAdmin ? 2 : 1);
     setOtpSessionId('');
     setOtpSentTo('');
     setOtpCode('');
+    setLoginPassword('');
     setConfirmPhrase('');
     setError('');
     setPurgeModalOpen(true);
@@ -120,7 +126,12 @@ export default function AdminStorage() {
       setError('You must type "PERMANENT DELETE" exactly to confirm.');
       return;
     }
-    if (!otpCode || otpCode.trim().length !== 6) {
+    if (isMasterAdmin) {
+      if (!loginPassword) {
+        setError('Please enter your Master Administrator login password.');
+        return;
+      }
+    } else if (!otpCode || otpCode.trim().length !== 6) {
       setError('Please enter the 6-digit OTP sent to your verified email.');
       return;
     }
@@ -128,10 +139,10 @@ export default function AdminStorage() {
     setSubmittingPurge(true);
     setError('');
     try {
-      const res = await api.post('/admin/storage/schedule-purge', {
-        session_id: otpSessionId,
-        otp: otpCode.trim()
-      });
+      const payload = isMasterAdmin
+        ? { password: loginPassword }
+        : { session_id: otpSessionId, otp: otpCode.trim() };
+      const res = await api.post('/admin/storage/schedule-purge', payload);
       if (res.data.success) {
         setSuccessMsg(res.data.message || 'System purge scheduled. All data will be permanently wiped in 3 days.');
         setPurgeModalOpen(false);
@@ -411,7 +422,7 @@ export default function AdminStorage() {
               </div>
             )}
 
-            {purgeStep === 1 ? (
+            {!isMasterAdmin && purgeStep === 1 ? (
               <div className="space-y-4">
                 <div className="p-4 bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-900 rounded-2xl text-xs text-rose-800 dark:text-rose-300 space-y-2">
                   <p className="font-bold text-sm">Strict Security Warning:</p>
@@ -445,24 +456,49 @@ export default function AdminStorage() {
               </div>
             ) : (
               <form onSubmit={handleConfirmSchedulePurge} className="space-y-4 text-xs">
-                <div className="p-3 bg-blue-50 dark:bg-blue-950 border border-blue-200 dark:border-blue-800 rounded-xl text-blue-800 dark:text-blue-300">
-                  <p>A 6-digit authorization OTP has been dispatched to: <strong>{otpSentTo}</strong></p>
-                </div>
+                {isMasterAdmin ? (
+                  <>
+                    <div className="p-3 bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 rounded-xl text-amber-800 dark:text-amber-300">
+                      <p>Master Administrator authorization: enter your portal login password to schedule the purge (no OTP required).</p>
+                    </div>
 
-                <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                    Enter 6-Digit Administrator OTP <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={6}
-                    value={otpCode}
-                    onChange={(e) => setOtpCode(e.target.value)}
-                    required
-                    placeholder="Enter 6-digit code"
-                    className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl font-mono text-center text-lg tracking-widest text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-rose-500"
-                  />
-                </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                        Master Administrator Login Password <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        type="password"
+                        value={loginPassword}
+                        onChange={(e) => setLoginPassword(e.target.value)}
+                        required
+                        autoComplete="current-password"
+                        placeholder="Enter your login password"
+                        className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-rose-500"
+                      />
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="p-3 bg-blue-50 dark:bg-blue-950 border border-blue-200 dark:border-blue-800 rounded-xl text-blue-800 dark:text-blue-300">
+                      <p>A 6-digit authorization OTP has been dispatched to: <strong>{otpSentTo}</strong></p>
+                    </div>
+
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                        Enter 6-Digit Administrator OTP <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={6}
+                        value={otpCode}
+                        onChange={(e) => setOtpCode(e.target.value)}
+                        required
+                        placeholder="Enter 6-digit code"
+                        className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl font-mono text-center text-lg tracking-widest text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-rose-500"
+                      />
+                    </div>
+                  </>
+                )}
 
                 <div>
                   <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1.5">

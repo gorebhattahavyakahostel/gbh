@@ -16,7 +16,7 @@ from app.extensions import mongo
 from app.config import Config
 from app.common.response import success_response, error_response
 from app.common.auth_middleware import jwt_required, roles_required
-from app.common.security import generate_otp, hash_otp, verify_otp_hash
+from app.common.security import generate_otp, hash_otp, verify_otp_hash, verify_password
 from app.audit.service import log_audit_event
 from app.reports.generator import _t
 from app.notifications.service import send_email, get_base_email_template, esc
@@ -647,35 +647,52 @@ def dispatch_purge_otp():
 @roles_required("admin")
 def schedule_system_purge():
     """
-    Verify OTP and schedule permanent data deletion after a 3-day grace period.
+    Authorize and schedule permanent data deletion after a 3-day grace period.
+    Master Admin (admin@gbh.local) authorizes with their login password (no OTP).
+    Other admins authorize via 6-digit email OTP.
     """
     data = request.get_json(silent=True) or {}
-    session_id = data.get("session_id", "").strip()
-    otp = data.get("otp", "").strip()
-
-    if not session_id or not otp:
-        return error_response("Session ID and verification OTP are required.", 400)
-
     now_utc = datetime.now(timezone.utc)
-    verification = mongo.db.otp_verifications.find_one({
-        "session_id": session_id,
-        "purpose": "system_data_purge",
-        "admin_email": g.current_user["email"],
-        "is_verified": False,
-        "expires_at": {"$gt": now_utc}
-    })
-    if not verification:
-        return error_response("Invalid or expired verification session.", 400)
+    caller_email = (g.current_user.get("email") or "").strip().lower()
+    is_master_admin = caller_email == "admin@gbh.local"
+    password = data.get("password")
 
-    if verification.get("attempts", 0) >= verification.get("max_attempts", 3):
-        return error_response("Maximum OTP verification attempts exceeded. Please request a new authorization code.", 400)
+    if password is not None:
+        if not is_master_admin:
+            return error_response("Password-only purge authorization is restricted to the Master Administrator. Please use OTP verification.", 403)
+        if not isinstance(password, str) or not password:
+            return error_response("Master Administrator login password is required.", 400)
+        db_user = mongo.db.users.find_one({"email": g.current_user["email"]})
+        if not db_user or not verify_password(db_user.get("password_hash", ""), password):
+            return error_response("Invalid Master Administrator login password.", 401)
+    else:
+        session_id = data.get("session_id", "").strip()
+        otp = data.get("otp", "").strip()
 
-    if not verify_otp_hash(otp, session_id, verification["hashed_otp"]):
-        mongo.db.otp_verifications.update_one({"_id": verification["_id"]}, {"$inc": {"attempts": 1}})
-        return error_response("Invalid verification authorization OTP.", 400)
+        if not session_id or not otp:
+            if is_master_admin:
+                return error_response("Master Administrator login password is required.", 400)
+            return error_response("Session ID and verification OTP are required.", 400)
 
-    # Valid OTP: Invalidate session
-    mongo.db.otp_verifications.update_one({"_id": verification["_id"]}, {"$set": {"is_verified": True}})
+        verification = mongo.db.otp_verifications.find_one({
+            "session_id": session_id,
+            "purpose": "system_data_purge",
+            "admin_email": g.current_user["email"],
+            "is_verified": False,
+            "expires_at": {"$gt": now_utc}
+        })
+        if not verification:
+            return error_response("Invalid or expired verification session.", 400)
+
+        if verification.get("attempts", 0) >= verification.get("max_attempts", 3):
+            return error_response("Maximum OTP verification attempts exceeded. Please request a new authorization code.", 400)
+
+        if not verify_otp_hash(otp, session_id, verification["hashed_otp"]):
+            mongo.db.otp_verifications.update_one({"_id": verification["_id"]}, {"$inc": {"attempts": 1}})
+            return error_response("Invalid verification authorization OTP.", 400)
+
+        # Valid OTP: Invalidate session
+        mongo.db.otp_verifications.update_one({"_id": verification["_id"]}, {"$set": {"is_verified": True}})
 
     # Schedule permanent purge 3 days from now
     purge_at = now_utc + timedelta(days=3)

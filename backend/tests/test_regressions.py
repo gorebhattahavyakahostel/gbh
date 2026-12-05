@@ -500,6 +500,32 @@ def test_purge_otp_is_email_only_and_bound_to_the_requesting_admin(client):
     assert client.post("/api/v1/admin/storage/schedule-purge", headers=auth(admin), json=payload).status_code == 200
 
 
+def test_master_admin_can_schedule_purge_with_password_without_otp(client):
+    admin = token_for(client, *ADMIN)
+
+    # Wrong password is rejected
+    bad = client.post("/api/v1/admin/storage/schedule-purge", headers=auth(admin), json={"password": "wrong-password"})
+    assert bad.status_code == 401
+
+    # Correct login password schedules purge directly without any OTP
+    ok = client.post("/api/v1/admin/storage/schedule-purge", headers=auth(admin), json={"password": ADMIN[1]})
+    assert ok.status_code == 200
+    assert mongo.db.system_purge.find_one({"status": "scheduled", "requested_by": ADMIN[0]}) is not None
+
+    # Non-master admin cannot use password-only authorization
+    mongo.db.users.insert_one({
+        "email": "secondary@gbh.admin",
+        "name": "Secondary Admin",
+        "role": "admin",
+        "password_hash": hash_password(Config.DEMO_PASSWORD),
+        "is_active": True,
+        "must_change_password": False,
+    })
+    secondary = token_for(client, "secondary@gbh.admin", Config.DEMO_PASSWORD)
+    forbidden = client.post("/api/v1/admin/storage/schedule-purge", headers=auth(secondary), json={"password": Config.DEMO_PASSWORD})
+    assert forbidden.status_code == 403
+
+
 def test_feedback_records_room_and_mobile_and_search_is_literal(client):
     aarav = token_for(client, *AARAV)
     admin = token_for(client, *ADMIN)
