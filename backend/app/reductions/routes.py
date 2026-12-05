@@ -13,7 +13,7 @@ from app.rotations.session_service import get_current_active_session, active_ses
 
 reductions_bp = Blueprint("reductions", __name__)
 
-MAX_REDUCTION_DAYS = 180
+MAX_REDUCTION_DAYS = 31
 _ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 

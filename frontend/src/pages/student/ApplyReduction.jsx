@@ -42,7 +42,7 @@ export default function ApplyReduction() {
   const [isLocked, setIsLocked] = useState(false);
   // Minimum duration is an Admin setting; 4 days is only the fallback until it loads
   const [minDays, setMinDays] = useState(4);
-  const [maxDays, setMaxDays] = useState(180);
+  const [maxDays, setMaxDays] = useState(31);
   const [billingPeriod, setBillingPeriod] = useState('');
   const navigate = useNavigate();
 
@@ -147,7 +147,7 @@ export default function ApplyReduction() {
           <div>
             <h1 className="text-xl font-bold text-slate-900 dark:text-white">Apply for Mess Reduction</h1>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Hostel Rule: Minimum {minDays} in-between days (exclusive of travel dates). Example: 22/11/2026 to 29/11/2026 = 6 days.
+              Hostel Rule: Minimum {minDays} days, Maximum {maxDays} in-between days (exclusive of travel dates). Example: 22/11/2026 to 29/11/2026 = 6 days.
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
               Your first day away must be in the current month, but the absence may continue into later months.

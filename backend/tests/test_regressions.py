@@ -530,6 +530,15 @@ def test_reduction_rejects_absurd_future_and_invalid_dates(client):
     aarav = token_for(client, *AARAV)
     period = get_current_billing_period()
 
+    # Duration exceeding 31 days (e.g. 32+ days or far-future typo year like 2222-12-08) is rejected
+    over_max = client.post("/api/v1/reductions/apply", headers=auth(aarav), json={
+        "from_date": f"{period}-01",
+        "to_date": "2099-01-01",
+        "reason": "Too long",
+    })
+    assert over_max.status_code == 400
+    assert "31 days" in over_max.get_json()["error"]
+
     # Far-future typo year (e.g. 2222-12-08 -> 71,591 days) is rejected
     far_future = client.post("/api/v1/reductions/apply", headers=auth(aarav), json={
         "from_date": f"{period}-03",
