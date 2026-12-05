@@ -211,6 +211,14 @@ def activate_mess_session(
 
     with _session_lock:
         closed_sessions = []
+        closing_periods = [
+            doc["period"]
+            for doc in mongo.db.billing_periods.find(
+                {"period": {"$ne": billing_period}, "status": "active"},
+                {"period": 1},
+            )
+            if doc.get("period") and doc["period"] < billing_period
+        ]
 
         def _tx(tx_session):
             nonlocal closed_sessions
@@ -324,6 +332,30 @@ def activate_mess_session(
             return new_sess_doc
 
         created = mongo.run_in_transaction(_tx)
+
+        # Immediately generate the 2 monthly PDFs when an old month record moves to history
+        historical_periods = set(closing_periods)
+        for cs in closed_sessions:
+            cp = cs.get("billing_period")
+            if cp and cp < billing_period:
+                historical_periods.add(cp)
+
+        if historical_periods:
+            try:
+                from flask import current_app, has_app_context
+                in_testing = has_app_context() and bool(current_app.config.get("TESTING"))
+                if not in_testing and not mongo.is_mock:
+                    from app.reports.archive_service import generate_monthly_archive_report
+                    for old_p in sorted(historical_periods):
+                        generate_monthly_archive_report(
+                            period=old_p,
+                            triggered_by="SYSTEM_HISTORY_ARCHIVE",
+                            actor_role="system",
+                            regenerate=False,
+                        )
+            except Exception:
+                pass
+
         return created, closed_sessions
 
 
@@ -703,13 +735,19 @@ def start_rotation_scheduler(app):
 
         def _loop():
             import time
+            time.sleep(2)
             while True:
-                time.sleep(60)
                 try:
                     with app.app_context():
                         process_pending_monthly_rotation()
+                        try:
+                            from app.reports.archive_service import run_scheduler_tick
+                            run_scheduler_tick(triggered_by="SYSTEM_SCHEDULER")
+                        except Exception as arc_exc:
+                            app.logger.warning(f"Monthly archive scheduler tick failed: {arc_exc}")
                 except Exception as exc:
                     app.logger.warning(f"Monthly rotation scheduler check failed: {exc}")
+                time.sleep(60)
 
         t = threading.Thread(target=_loop, name="gbh-monthly-rotation-scheduler", daemon=True)
         t.start()

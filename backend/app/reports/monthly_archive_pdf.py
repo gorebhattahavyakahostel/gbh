@@ -28,6 +28,7 @@ from app.reports.generator import (
     _t,
     create_standard_table_style,
     create_top_banner,
+    generate_expenses_pdf,
     get_base_styles,
 )
 
@@ -134,12 +135,15 @@ def collect_monthly_report_data(period: str) -> dict:
     # 5. Pending & unresolved requests for this period
     pending_reductions = [r for r in reductions if (r.get("status") or "").lower() == "pending"]
     pending_handovers = [h for h in handovers if (h.get("status") or "").lower() in ("submitted", "proposed")]
-    unresolved_feedback = list(
-        mongo.db.feedback.find({
-            "created_at": {"$gte": utc_start, "$lte": utc_end},
-            "status": {"$nin": ["resolved", "closed"]},
+    period_feedback = list(
+        mongo.db.feedback_reports.find({
+            "$or": [
+                {"created_at": {"$gte": utc_start, "$lte": utc_end}},
+                {"billing_period": period},
+            ]
         }).sort("created_at", 1)
     )
+    unresolved_feedback = [fb for fb in period_feedback if (fb.get("status") or "").lower() not in ("resolved", "closed")]
 
     # 6. Administrative & system audit activities within the reporting calendar month (IST)
     audit_logs = list(
@@ -147,6 +151,49 @@ def collect_monthly_report_data(period: str) -> dict:
             "timestamp": {"$gte": utc_start, "$lte": utc_end}
         }).sort("timestamp", 1)
     )
+
+    # 7. Complete non-secret DB records (system config, users, students roster, rooms, locks, billing periods, submissions, logs)
+    system_config = mongo.db.settings.find_one({"key": "system_config"}) or {}
+    all_users = list(
+        mongo.db.users.find({}, {"password_hash": 0, "reset_token": 0, "activation_token": 0})
+        .sort([("role", 1), ("email", 1)])
+    )
+    all_students = list(
+        mongo.db.students.find({}, {"activation_token": 0, "activation_token_expires": 0})
+        .sort([("hostel_room_number", 1), ("student_id", 1)])
+    )
+    all_rooms = list(mongo.db.rooms.find({}).sort("room_number", 1))
+    all_billing_periods = list(mongo.db.billing_periods.find({}).sort("period", -1))
+    period_snapshot = mongo.db.bill_snapshots.find_one({"period": period})
+    rotation_locks = list(mongo.db.monthly_rotation_locks.find({}).sort("period", -1).limit(24))
+    expense_submissions = list(
+        mongo.db.expense_submissions.find({
+            "$or": [
+                {"billing_period": period},
+                {"submitted_at": {"$gte": utc_start, "$lte": utc_end}},
+            ]
+        }).sort("submitted_at", 1)
+    )
+    period_notifications_count = mongo.db.notifications.count_documents({
+        "created_at": {"$gte": utc_start, "$lte": utc_end}
+    })
+    period_email_logs = list(
+        mongo.db.email_logs.find(
+            {"created_at": {"$gte": utc_start, "$lte": utc_end}},
+            {"body": 0, "html": 0},
+        ).sort("created_at", -1).limit(50)
+    )
+
+    # Hydrate missing phone numbers in bill_students from students collection (for frozen snapshots)
+    mobile_map = {
+        s.get("student_id"): s.get("mobile", "")
+        for s in all_students
+        if s.get("student_id")
+    }
+    hydrated_bill_students = [
+        {**s, "mobile": s.get("mobile") or mobile_map.get(s.get("student_id"), "")}
+        for s in bill_students
+    ]
 
     return {
         "period": period,
@@ -159,7 +206,7 @@ def collect_monthly_report_data(period: str) -> dict:
         "hostel_name": _get_hostel_name(),
         "bill_data": bill_data,
         "bill_summary": bill_summary,
-        "bill_students": bill_students,
+        "bill_students": hydrated_bill_students,
         "expenses": expenses,
         "total_expense_dec": total_expense_dec,
         "bill_uploads": bill_uploads,
@@ -169,9 +216,63 @@ def collect_monthly_report_data(period: str) -> dict:
         "handovers": handovers,
         "pending_reductions": pending_reductions,
         "pending_handovers": pending_handovers,
+        "period_feedback": period_feedback,
         "unresolved_feedback": unresolved_feedback,
         "audit_logs": audit_logs,
+        "system_config": system_config,
+        "all_users": all_users,
+        "all_students": all_students,
+        "all_rooms": all_rooms,
+        "all_billing_periods": all_billing_periods,
+        "period_snapshot": period_snapshot,
+        "rotation_locks": rotation_locks,
+        "expense_submissions": expense_submissions,
+        "period_notifications_count": period_notifications_count,
+        "period_email_logs": period_email_logs,
     }
+
+
+def generate_monthly_expenses_archive_pdf(period: str) -> bytes:
+    """
+    Build PDF #1: Dedicated Monthly Expenses & Procurement Report PDF for `period` ('YYYY-MM').
+    """
+    expenses = list(
+        mongo.db.monthly_expenses.find({"billing_period": period}).sort([("expense_date", 1), ("created_at", 1)])
+    )
+    total_dec = sum((to_decimal(e.get("amount")) for e in expenses), Decimal("0.00"))
+    cat_totals = {}
+    rooms_seen = set()
+    uploaded_cnt = 0
+    for e in expenses:
+        cat = e.get("category") or "Other"
+        cat_totals[cat] = cat_totals.get(cat, Decimal("0.00")) + to_decimal(e.get("amount"))
+        if e.get("room_number") is not None:
+            rooms_seen.add(str(e["room_number"]))
+        if e.get("attachment"):
+            uploaded_cnt += 1
+
+    if len(rooms_seen) == 1:
+        room_label = next(iter(rooms_seen))
+    elif len(rooms_seen) > 1:
+        room_label = "Rooms " + ", ".join(sorted(rooms_seen))
+    else:
+        room_label = "All Rooms"
+
+    summary = {
+        "total_entries": len(expenses),
+        "uploaded_bills_count": uploaded_cnt,
+        "total_amount": float(total_dec),
+        "formatted_total_amount": format_inr(total_dec),
+        "category_totals": {k: float(v) for k, v in cat_totals.items()},
+    }
+    buf = generate_expenses_pdf(
+        expenses=expenses,
+        summary=summary,
+        room_number=room_label,
+        billing_period=period,
+        hostel_name=_get_hostel_name(),
+    )
+    return buf.getvalue()
 
 
 def _draw_page_footer(canvas_obj, doc):
@@ -286,9 +387,9 @@ def generate_monthly_archive_pdf(period: str) -> tuple[bytes, dict]:
             Paragraph("SN", styles["TableHeaderCenter"]),
             Paragraph("Student ID", styles["TableHeader"]),
             Paragraph("Name", styles["TableHeader"]),
+            Paragraph("Ph No", styles["TableHeaderCenter"]),
             Paragraph("Room", styles["TableHeaderCenter"]),
-            Paragraph("Present", styles["TableHeaderCenter"]),
-            Paragraph("Absent", styles["TableHeaderCenter"]),
+            Paragraph("Pres", styles["TableHeaderCenter"]),
             Paragraph("Mess Bill", styles["TableHeaderCenter"]),
             Paragraph("Rent", styles["TableHeaderCenter"]),
             Paragraph("Total Payable", styles["TableHeaderCenter"]),
@@ -297,10 +398,10 @@ def generate_monthly_archive_pdf(period: str) -> tuple[bytes, dict]:
             st_rows.append([
                 Paragraph(str(idx), styles["TableCellCenter"]),
                 Paragraph(_t(s.get("student_id", "")), styles["TableCell"]),
-                Paragraph(_t(s.get("name", ""), 26), styles["TableCellBold"]),
+                Paragraph(_t(s.get("name", ""), 22), styles["TableCellBold"]),
+                Paragraph(_t(s.get("mobile") or "—", 15), styles["TableCellCenter"]),
                 Paragraph(str(s.get("hostel_room_number", "")), styles["TableCellCenter"]),
                 Paragraph(f"{s.get('days_present', 0)}d", styles["TableCellCenter"]),
-                Paragraph(f"{s.get('reduction_days', 0)}d", styles["TableCellCenter"]),
                 Paragraph(f"Rs. {s.get('mess_bill', 0):,.0f}", styles["TableCellCenter"]),
                 Paragraph(f"Rs. {s.get('room_rent', 0):,.0f}", styles["TableCellCenter"]),
                 Paragraph(f"<b>Rs. {s.get('total_payable', 0):,.0f}</b>", styles["TableCellCenter"]),
@@ -311,16 +412,29 @@ def generate_monthly_archive_pdf(period: str) -> tuple[bytes, dict]:
             Paragraph("", total_txt_style),
             Paragraph(f"<b>TOTAL ({len(bill_students)} Students)</b>", ParagraphStyle(name="TDLeft", parent=styles["TableCellBold"], textColor=DARK_SLATE)),
             Paragraph("", total_txt_style),
-            Paragraph(f"{data['bill_data'].get('total_student_days', 0)}d", total_txt_style),
             Paragraph("", total_txt_style),
+            Paragraph(f"{data['bill_data'].get('total_student_days', 0)}d", total_txt_style),
             # Same totals as the official sheet and the bill pages: unrounded bills (= expenses) + rent
             Paragraph(f"Rs. {bill_summary.get('sheet_mess_total', bill_summary.get('sum_mess_bills', 0)):,.0f}", total_txt_style),
             Paragraph(f"Rs. {bill_summary.get('sum_rent_bills', 0):,.0f}", total_txt_style),
             Paragraph(f"Rs. {bill_summary.get('sheet_grand_total', bill_summary.get('grand_total_payable', 0)):,.0f}", total_txt_style),
         ])
-        t_st = Table(st_rows, colWidths=[24, 72, 118, 36, 42, 40, 62, 54, 75], repeatRows=1)
+        t_st = Table(st_rows, colWidths=[22, 68, 96, 62, 34, 34, 62, 54, 91], repeatRows=1)
         t_st.setStyle(_standard_table_style(has_total_row=True))
         story.append(t_st)
+        story.append(Spacer(1, 4))
+        rules = data["bill_data"].get("payment_rules", {})
+        story.append(Paragraph(
+            f"<b>Bill Split Summary:</b> Food Cost Rs. {bill_summary.get('total_food_cost', 0):,.2f} + "
+            f"Common Cost Rs. {bill_summary.get('total_common_cost', 0):,.2f} = "
+            f"Rs. {bill_summary.get('grand_total_expenses', 0):,.2f} | "
+            f"Collected Mess Rs. {bill_summary.get('sum_mess_bills', 0):,.0f} + "
+            f"Advance Rent Rs. {bill_summary.get('sum_rent_bills', 0):,.0f} = "
+            f"Rs. {bill_summary.get('grand_total_payable', 0):,.0f} | "
+            f"Due: {_t(rules.get('due_date_formatted', '10th of next month'))} ({_t(rules.get('payable_to', 'Hostel Office'))}) | "
+            f"Frozen: {'Yes' if data['bill_data'].get('frozen') else 'Live'}",
+            styles["TableCell"],
+        ))
     else:
         story.append(Paragraph("No billable students recorded for this reporting month.", styles["CardValue"]))
     story.append(Spacer(1, 10))
@@ -601,6 +715,129 @@ def generate_monthly_archive_pdf(period: str) -> tuple[bytes, dict]:
             story.append(Paragraph(f"Showing first 80 of {len(audit_logs)} audit events recorded during {_t(month_label)}.", styles["CardLabel"]))
     else:
         story.append(Paragraph("No audit trail events recorded during this reporting month.", styles["CardValue"]))
+
+    story.append(Spacer(1, 10))
+
+    # =========================================================================
+    # SECTION 10: Complete User Accounts Directory (Non-Secret)
+    # =========================================================================
+    all_users = data["all_users"]
+    story.append(Paragraph(f"<b>10. COMPLETE USER ACCOUNTS DIRECTORY ({len(all_users)} Accounts)</b>", styles["SectionHeader"]))
+    story.append(Spacer(1, 4))
+    if all_users:
+        usr_rows = [[
+            Paragraph("Name", styles["TableHeader"]),
+            Paragraph("Login Email", styles["TableHeader"]),
+            Paragraph("Role", styles["TableHeaderCenter"]),
+            Paragraph("Room", styles["TableHeaderCenter"]),
+            Paragraph("Verified", styles["TableHeaderCenter"]),
+            Paragraph("Status", styles["TableHeaderCenter"]),
+        ]]
+        for u in all_users:
+            usr_rows.append([
+                Paragraph(_t(u.get("name") or "User", 22), styles["TableCellBold"]),
+                Paragraph(_t(u.get("email", ""), 32), styles["TableCell"]),
+                Paragraph(_t((u.get("role") or "").upper()), styles["TableCellCenter"]),
+                Paragraph(str(u.get("assigned_room") or "—"), styles["TableCellCenter"]),
+                Paragraph("YES" if u.get("email_verified") else "NO", styles["TableCellCenter"]),
+                Paragraph("ACTIVE" if u.get("is_active", True) else "INACTIVE", styles["TableCellCenter"]),
+            ])
+        t_usr = Table(usr_rows, colWidths=[105, 165, 88, 45, 58, 62], repeatRows=1)
+        t_usr.setStyle(_standard_table_style())
+        story.append(t_usr)
+    else:
+        story.append(Paragraph("No user accounts found in database.", styles["CardValue"]))
+    story.append(Spacer(1, 10))
+
+    # =========================================================================
+    # SECTION 11: Complete Students Roster & Hostel Rooms Directory
+    # =========================================================================
+    all_students = data["all_students"]
+    story.append(Paragraph(f"<b>11. COMPLETE HOSTEL STUDENT ROSTER ({len(all_students)} Students)</b>", styles["SectionHeader"]))
+    story.append(Spacer(1, 4))
+    if all_students:
+        roster_rows = [[
+            Paragraph("Student ID", styles["TableHeader"]),
+            Paragraph("Full Name", styles["TableHeader"]),
+            Paragraph("Mobile", styles["TableHeaderCenter"]),
+            Paragraph("Email", styles["TableHeader"]),
+            Paragraph("Room", styles["TableHeaderCenter"]),
+            Paragraph("Rent", styles["TableHeaderCenter"]),
+            Paragraph("Status", styles["TableHeaderCenter"]),
+        ]]
+        for s in all_students:
+            rent_val = to_decimal(s.get("monthly_rent") or 0)
+            roster_rows.append([
+                Paragraph(_t(s.get("student_id", "")), styles["TableCell"]),
+                Paragraph(_t(s.get("name", ""), 20), styles["TableCellBold"]),
+                Paragraph(_t(s.get("mobile") or "—", 15), styles["TableCellCenter"]),
+                Paragraph(_t(s.get("email", ""), 26), styles["TableCell"]),
+                Paragraph(str(s.get("hostel_room_number", "")), styles["TableCellCenter"]),
+                Paragraph(f"Rs.{rent_val:,.0f}", styles["TableCellCenter"]),
+                Paragraph(_t((s.get("account_status") or "").upper(), 16), styles["TableCellCenter"]),
+            ])
+        t_ros = Table(roster_rows, colWidths=[68, 92, 62, 126, 36, 52, 87], repeatRows=1)
+        t_ros.setStyle(_standard_table_style())
+        story.append(t_ros)
+    else:
+        story.append(Paragraph("No students found in database.", styles["CardValue"]))
+    story.append(Spacer(1, 10))
+
+    all_rooms = data["all_rooms"]
+    story.append(Paragraph(f"<b>12. HOSTEL MESS ROOMS &amp; SYSTEM CONFIGURATION SNAPSHOT ({len(all_rooms)} Rooms)</b>", styles["SectionHeader"]))
+    story.append(Spacer(1, 4))
+    if all_rooms:
+        rm_rows = [[
+            Paragraph("Room", styles["TableHeaderCenter"]),
+            Paragraph("Floor", styles["TableHeaderCenter"]),
+            Paragraph("Monthly Rent", styles["TableHeaderCenter"]),
+            Paragraph("Representative Name", styles["TableHeader"]),
+            Paragraph("Representative Email", styles["TableHeader"]),
+            Paragraph("Status", styles["TableHeaderCenter"]),
+        ]]
+        for r in all_rooms:
+            rep = r.get("representative") or {}
+            rm_rows.append([
+                Paragraph(str(r.get("room_number", "")), styles["TableCellBold"]),
+                Paragraph(str(r.get("floor", "")), styles["TableCellCenter"]),
+                Paragraph(f"Rs. {to_decimal(r.get('monthly_rent') or 0):,.0f}", styles["TableCellCenter"]),
+                Paragraph(_t(rep.get("name") or "—", 24), styles["TableCell"]),
+                Paragraph(_t(rep.get("email") or "—", 28), styles["TableCell"]),
+                Paragraph("ACTIVE" if r.get("is_current_active") else "INACTIVE", styles["TableCellCenter"]),
+            ])
+        t_rm = Table(rm_rows, colWidths=[42, 42, 76, 128, 165, 70], repeatRows=1)
+        t_rm.setStyle(_standard_table_style())
+        story.append(t_rm)
+        story.append(Spacer(1, 6))
+
+    sys_cfg = data["system_config"]
+    seq_str = ", ".join(str(x) for x in (sys_cfg.get("rotation_sequence") or [])) or "Default"
+    bp_summary = ", ".join(
+        f"{bp.get('period')}({bp.get('status')})"
+        for bp in data["all_billing_periods"][:12]
+    ) or "None"
+    lock_summary = ", ".join(
+        f"{lk.get('period')}:{lk.get('status')}"
+        for lk in data["rotation_locks"][:8]
+    ) or "None"
+    sys_rows = [
+        [Paragraph("<b>Hostel Name:</b>", styles["CardLabel"]), Paragraph(_t(sys_cfg.get("hostel_name") or hostel_name), styles["CardValue"])],
+        [Paragraph("<b>Auto Rotation:</b>", styles["CardLabel"]), Paragraph(f"Enabled={bool(sys_cfg.get('auto_rotation_enabled', True))} | Wrap={bool(sys_cfg.get('rotation_wrap_around', True))} | Sequence: {_t(seq_str)}", styles["CardValue"])],
+        [Paragraph("<b>Billing Periods:</b>", styles["CardLabel"]), Paragraph(_t(bp_summary), styles["CardValue"])],
+        [Paragraph("<b>Rotation Locks:</b>", styles["CardLabel"]), Paragraph(_t(lock_summary), styles["CardValue"])],
+        [Paragraph("<b>Period Comms &amp; Logs:</b>", styles["CardLabel"]), Paragraph(f"Notifications: {data['period_notifications_count']} | Emails Logged: {len(data['period_email_logs'])} | Feedback: {len(data['period_feedback'])} | Expense Submissions: {len(data['expense_submissions'])}", styles["CardValue"])],
+    ]
+    t_sys = Table(sys_rows, colWidths=[125, 398])
+    t_sys.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), LIGHT_BG),
+        ("BOX", (0, 0), (-1, -1), 0.75, BORDER_COLOR),
+        ("INNERGRID", (0, 0), (-1, -1), 0.5, LIGHT_BORDER),
+        ("TOPPADDING", (0, 0), (-1, -1), 4),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ("LEFTPADDING", (0, 0), (-1, -1), 6),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+    ]))
+    story.append(t_sys)
 
     story.append(Spacer(1, 14))
     story.append(HRFlowable(width="100%", thickness=0.5, color=BORDER_COLOR, spaceAfter=4))

@@ -16,7 +16,7 @@ from app.audit.service import log_audit_event
 from app.common.timezone import LOCAL_TZ, as_utc
 from app.notifications.service import create_in_app_notification, get_base_email_template, send_email, esc
 from app.reports.drive_service import upload_monthly_report_pdf
-from app.reports.monthly_archive_pdf import generate_monthly_archive_pdf
+from app.reports.monthly_archive_pdf import generate_monthly_archive_pdf, generate_monthly_expenses_archive_pdf
 
 STATUS_SCHEDULED = "SCHEDULED"
 STATUS_GENERATING = "GENERATING"
@@ -70,6 +70,33 @@ def build_archive_filename(period: str) -> tuple[int, int, str, str]:
     return dt.year, dt.month, month_name, f"GBH_Report_{month_name}_{dt.year}.pdf"
 
 
+def build_expenses_archive_filename(period: str) -> str:
+    """Return expenses PDF filename e.g. 'GBH_Monthly_Expenses_November_2026.pdf'."""
+    dt = datetime.strptime(period, "%Y-%m")
+    return f"GBH_Monthly_Expenses_{dt.strftime('%B')}_{dt.year}.pdf"
+
+
+def _compute_approval_deadline(
+    period: str,
+    now_utc: datetime,
+    reference_now: datetime | None,
+    approval_days: int,
+) -> datetime:
+    """
+    In production (when `reference_now` is None), schedule auto-upload for the 5th of the
+    month following `period` (00:00 IST) if that 5th is still in the future; otherwise wait
+    `approval_days`. When `reference_now` is explicitly passed (automated tests), keep exact
+    `now_utc + timedelta(days=approval_days)`.
+    """
+    if reference_now is None:
+        dt = datetime.strptime(period, "%Y-%m")
+        ny, nm = (dt.year + 1, 1) if dt.month == 12 else (dt.year, dt.month + 1)
+        fifth_utc = LOCAL_TZ.localize(datetime(ny, nm, 5, 0, 0, 0)).astimezone(timezone.utc)
+        if now_utc < fifth_utc:
+            return fifth_utc
+    return now_utc + timedelta(days=approval_days)
+
+
 def _fmt_ist(dt: datetime | None) -> str:
     if not dt:
         return "—"
@@ -116,6 +143,7 @@ def serialize_archive_doc(doc: dict | None) -> dict | None:
     out = dict(doc)
     out.pop("_id", None)
     out.pop("pdf_binary", None)
+    out.pop("expenses_pdf_binary", None)
     for dt_key in (
         "generated_at",
         "approval_deadline_at",
@@ -148,10 +176,11 @@ def generate_monthly_archive_report(
     Returns `(serialized_doc, created_or_regenerated_bool)`.
     """
     year, month, month_name, filename = build_archive_filename(period)
+    expenses_filename = build_expenses_archive_filename(period)
     month_label = f"{month_name} {year}"
     now_utc = _now_utc(reference_now)
     approval_days = max(1, int(Config.MONTHLY_ARCHIVE_APPROVAL_DAYS))
-    deadline_utc = now_utc + timedelta(days=approval_days)
+    deadline_utc = _compute_approval_deadline(period, now_utc, reference_now, approval_days)
 
     with _archive_lock:
         existing = mongo.db.monthly_archive_reports.find_one({"period": period})
@@ -175,6 +204,7 @@ def generate_monthly_archive_report(
                 "month_name": month_name,
                 "month_label": month_label,
                 "filename": filename,
+                "expenses_filename": expenses_filename,
                 "status": STATUS_GENERATING,
                 "triggered_by": triggered_by,
                 "auto_upload_eligible": True,
@@ -201,7 +231,10 @@ def generate_monthly_archive_report(
             pdf_bytes, summary = generate_monthly_archive_pdf(period)
             pdf_sha256 = hashlib.sha256(pdf_bytes).hexdigest()
             pdf_md5 = hashlib.md5(pdf_bytes).hexdigest()
-            event_note = "Regenerated monthly PDF draft" if (existing and regenerate) else "Automated/authorized monthly PDF draft generated"
+            expenses_pdf_bytes = generate_monthly_expenses_archive_pdf(period)
+            expenses_sha256 = hashlib.sha256(expenses_pdf_bytes).hexdigest()
+            expenses_md5 = hashlib.md5(expenses_pdf_bytes).hexdigest()
+            event_note = "Regenerated 2 monthly PDF drafts" if (existing and regenerate) else "Automated/authorized monthly PDF drafts generated (Report + Monthly Expenses)"
             history_entry = {
                 "action": "REGENERATED" if (existing and regenerate) else "GENERATED",
                 "actor": triggered_by,
@@ -221,6 +254,7 @@ def generate_monthly_archive_report(
                         "month_name": month_name,
                         "month_label": month_label,
                         "filename": filename,
+                        "expenses_filename": expenses_filename,
                         "status": STATUS_PENDING_APPROVAL,
                         "generated_at": now_utc,
                         "approval_deadline_at": deadline_utc,
@@ -238,6 +272,10 @@ def generate_monthly_archive_report(
                         "pdf_size_bytes": len(pdf_bytes),
                         "pdf_sha256": pdf_sha256,
                         "pdf_md5": pdf_md5,
+                        "expenses_pdf_binary": Binary(expenses_pdf_bytes),
+                        "expenses_pdf_size_bytes": len(expenses_pdf_bytes),
+                        "expenses_pdf_sha256": expenses_sha256,
+                        "expenses_pdf_md5": expenses_md5,
                         "report_summary": summary,
                         "triggered_by": triggered_by,
                         "updated_at": now_utc,
@@ -351,6 +389,9 @@ def _execute_drive_upload(
         month_name = doc["month_name"]
         month_label = doc.get("month_label", period)
         filename = doc["filename"]
+        expenses_filename = doc.get("expenses_filename") or build_expenses_archive_filename(period)
+        expenses_raw = doc.get("expenses_pdf_binary")
+        expenses_bytes = bytes(expenses_raw) if expenses_raw else generate_monthly_expenses_archive_pdf(period)
 
         try:
             drive_res = upload_monthly_report_pdf(
@@ -360,6 +401,13 @@ def _execute_drive_upload(
                 month_name=month_name,
                 existing_drive_file_id=doc.get("drive_file_id"),
             )
+            expenses_drive_res = upload_monthly_report_pdf(
+                pdf_bytes=expenses_bytes,
+                filename=expenses_filename,
+                year=year,
+                month_name=month_name,
+                existing_drive_file_id=doc.get("expenses_drive_file_id"),
+            )
             completed_utc = _now_utc(reference_now)
             upload_record = {
                 "attempt_number": attempt_num,
@@ -367,9 +415,12 @@ def _execute_drive_upload(
                 "actor": triggered_by,
                 "status": "ARCHIVED",
                 "drive_file_id": drive_res["drive_file_id"],
+                "expenses_drive_file_id": expenses_drive_res["drive_file_id"],
                 "drive_folder_path": drive_res["drive_folder_path"],
                 "verified_size": drive_res["verified_size"],
                 "verified_md5": drive_res["verified_md5"],
+                "expenses_verified_size": expenses_drive_res["verified_size"],
+                "expenses_verified_md5": expenses_drive_res["verified_md5"],
                 "reused_existing": drive_res.get("reused_existing", False),
                 "started_at": now_utc.isoformat(),
                 "completed_at": completed_utc.isoformat(),
@@ -386,6 +437,9 @@ def _execute_drive_upload(
                         "drive_folder_id": drive_res["drive_folder_id"],
                         "drive_folder_path": drive_res["drive_folder_path"],
                         "drive_web_view_link": drive_res["drive_web_view_link"],
+                        "expenses_drive_file_id": expenses_drive_res["drive_file_id"],
+                        "expenses_drive_file_name": expenses_drive_res["drive_file_name"],
+                        "expenses_drive_web_view_link": expenses_drive_res["drive_web_view_link"],
                         "last_error": None,
                         "updated_at": completed_utc,
                     },
@@ -395,7 +449,7 @@ def _execute_drive_upload(
                             "action": "ARCHIVED",
                             "actor": triggered_by,
                             "role": trigger_role,
-                            "remarks": f"Verified upload to Google Drive ({drive_res['drive_folder_path']}/{filename}).",
+                            "remarks": f"Verified upload of both PDFs to Google Drive ({drive_res['drive_folder_path']}/{filename} & {expenses_filename}).",
                             "timestamp": completed_utc.isoformat(),
                             "timestamp_ist": _fmt_ist(completed_utc),
                         },
@@ -688,18 +742,29 @@ def run_scheduler_tick(
     }
 
     # Step 1: Ensure previous calendar month report has been initiated (recovery & day-1 trigger)
-    existing_target = mongo.db.monthly_archive_reports.find_one({"period": target_period}, {"status": 1})
-    if not existing_target or existing_target.get("status") == STATUS_SCHEDULED:
-        _, created = generate_monthly_archive_report(
-            period=target_period,
-            triggered_by=triggered_by,
-            actor_role="system",
-            regenerate=False,
-            reference_now=now_utc,
-            ip_address=ip_address,
-        )
-        if created:
-            actions["generated_period"] = target_period
+    # In production (reference_now is None), also backfill any completed historical billing periods
+    # that moved to history without an archive draft yet.
+    periods_to_ensure = [target_period]
+    if reference_now is None:
+        current_local_period = now_utc.astimezone(LOCAL_TZ).strftime("%Y-%m")
+        for bp in mongo.db.billing_periods.find({"status": "completed"}, {"period": 1}):
+            p = bp.get("period")
+            if p and p < current_local_period and p not in periods_to_ensure:
+                periods_to_ensure.append(p)
+
+    for ensure_p in periods_to_ensure:
+        existing_target = mongo.db.monthly_archive_reports.find_one({"period": ensure_p}, {"status": 1})
+        if not existing_target or existing_target.get("status") == STATUS_SCHEDULED:
+            _, created = generate_monthly_archive_report(
+                period=ensure_p,
+                triggered_by=triggered_by,
+                actor_role="system",
+                regenerate=False,
+                reference_now=reference_now,
+                ip_address=ip_address,
+            )
+            if created and ensure_p == target_period:
+                actions["generated_period"] = ensure_p
 
     # Step 2: Check all pending approvals for reminders OR expired 5-day deadline
     pending_docs = list(mongo.db.monthly_archive_reports.find({"status": STATUS_PENDING_APPROVAL}))

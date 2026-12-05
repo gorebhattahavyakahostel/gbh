@@ -414,3 +414,43 @@ def test_upload_failure_retry_without_duplicates_and_rbac(client, admin_token, a
         if f.get("mimeType") == "application/pdf" and f["name"] == "GBH_Report_December_2028.pdf"
     ]
     assert len(pdf_files) == 1
+
+
+def test_two_pdfs_generated_uploaded_and_fifth_of_month_deadline(client, admin_token, fake_drive_and_config):
+    """
+    Both Monthly Expenses PDF and Complete Institutional Archive PDF are generated,
+    previewable/downloadable via ?doc=expenses|report, uploaded to the same Drive folder,
+    and production deadline aligns to the 5th of the following month (IST) when generated early.
+    """
+    from zoneinfo import ZoneInfo
+
+    gen = client.post(
+        "/api/v1/monthly-archives/generate",
+        headers=_auth(admin_token),
+        json={"period": "2028-11"},
+    )
+    assert gen.status_code == 201
+    doc = gen.get_json()["data"]
+    assert doc["filename"] == "GBH_Report_November_2028.pdf"
+    assert doc["expenses_filename"] == "GBH_Monthly_Expenses_November_2028.pdf"
+
+    # Both PDFs download cleanly
+    r_main = client.get("/api/v1/monthly-archives/2028-11/download?doc=report", headers=_auth(admin_token))
+    r_exp = client.get("/api/v1/monthly-archives/2028-11/download?doc=expenses", headers=_auth(admin_token))
+    assert r_main.status_code == 200 and r_main.data.startswith(b"%PDF")
+    assert r_exp.status_code == 200 and r_exp.data.startswith(b"%PDF")
+
+    # Approve uploads BOTH PDFs into GBH_INSTITUTIONAL_ARCHIVE/2028/November
+    app_res = client.post("/api/v1/monthly-archives/2028-11/approve", headers=_auth(admin_token), json={"remarks": "ok"})
+    assert app_res.status_code == 200
+    archived = app_res.get_json()["data"]
+    assert archived["status"] == "ARCHIVED"
+    assert archived["drive_file_name"] == "GBH_Report_November_2028.pdf"
+    assert archived["expenses_drive_file_name"] == "GBH_Monthly_Expenses_November_2028.pdf"
+    assert archived["expenses_drive_file_id"] in fake_drive_and_config.files
+
+    # Verify 5th-of-next-month deadline helper for production (reference_now=None)
+    early_utc = datetime(2028, 12, 1, 0, 5, tzinfo=timezone.utc)
+    due = archive_service._compute_approval_deadline("2028-11", early_utc, None, 5)
+    due_ist = due.astimezone(ZoneInfo("Asia/Kolkata"))
+    assert (due_ist.year, due_ist.month, due_ist.day, due_ist.hour) == (2028, 12, 5, 0)

@@ -101,16 +101,19 @@ export default function MonthlyArchivesSection({ compact = false }) {
     setTimeout(() => setFeedback(null), 7000);
   };
 
-  const handlePreview = async (rep) => {
+  const handlePreview = async (rep, docType = 'report') => {
     setBusyPeriod(rep.period);
     try {
-      const res = await api.get(`/monthly-archives/${rep.period}/preview`, { responseType: 'blob' });
+      const res = await api.get(`/monthly-archives/${rep.period}/preview?doc=${docType}`, { responseType: 'blob' });
       const blob = new Blob([res.data], { type: 'application/pdf' });
       const url = window.URL.createObjectURL(blob);
       if (previewState?.url) window.URL.revokeObjectURL(previewState.url);
+      const label = docType === 'expenses'
+        ? (rep.expenses_filename || `GBH_Monthly_Expenses_${rep.period}.pdf`)
+        : (rep.filename || `GBH_Report_${rep.period}.pdf`);
       setPreviewState({
         period: rep.period,
-        title: `${rep.month_label} (${rep.filename})`,
+        title: `${rep.month_label} (${label})`,
         url,
       });
     } catch (err) {
@@ -120,14 +123,17 @@ export default function MonthlyArchivesSection({ compact = false }) {
     }
   };
 
-  const handleDownload = async (rep) => {
+  const handleDownload = async (rep, docType = 'report') => {
     setBusyPeriod(rep.period);
     try {
-      const res = await api.get(`/monthly-archives/${rep.period}/download`, { responseType: 'blob' });
+      const res = await api.get(`/monthly-archives/${rep.period}/download?doc=${docType}`, { responseType: 'blob' });
       const url = window.URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }));
       const a = document.createElement('a');
       a.href = url;
-      a.setAttribute('download', rep.filename || `GBH_Report_${rep.period}.pdf`);
+      const downloadName = docType === 'expenses'
+        ? (rep.expenses_filename || `GBH_Monthly_Expenses_${rep.period}.pdf`)
+        : (rep.filename || `GBH_Report_${rep.period}.pdf`);
+      a.setAttribute('download', downloadName);
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -365,20 +371,38 @@ export default function MonthlyArchivesSection({ compact = false }) {
                   <button
                     type="button"
                     disabled={isBusy}
-                    onClick={() => handlePreview(rep)}
+                    onClick={() => handlePreview(rep, 'report')}
                     className="px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold text-xs rounded-xl flex items-center gap-1 cursor-pointer disabled:opacity-50"
                   >
                     <Eye className="w-3.5 h-3.5" />
-                    <span>Preview PDF</span>
+                    <span>Preview Archive PDF</span>
                   </button>
                   <button
                     type="button"
                     disabled={isBusy}
-                    onClick={() => handleDownload(rep)}
+                    onClick={() => handleDownload(rep, 'report')}
                     className="px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold text-xs rounded-xl flex items-center gap-1 cursor-pointer disabled:opacity-50"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    <span>Download</span>
+                    <span>Download Archive</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => handlePreview(rep, 'expenses')}
+                    className="px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold text-xs rounded-xl flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>Preview Expenses PDF</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => handleDownload(rep, 'expenses')}
+                    className="px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold text-xs rounded-xl flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Download Expenses</span>
                   </button>
 
                   {(rep.status === 'PENDING_APPROVAL' || rep.status === 'FAILED') && (
@@ -536,17 +560,30 @@ export default function MonthlyArchivesSection({ compact = false }) {
                             <span>Verified &amp; Archived</span>
                           </span>
                           <p className="text-slate-400 font-mono">{rep.drive_folder_path}</p>
-                          {rep.drive_web_view_link && (
-                            <a
-                              href={rep.drive_web_view_link}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 text-blue-600 dark:text-blue-400 hover:underline font-semibold"
-                            >
-                              <span>Open in Google Drive</span>
-                              <ExternalLink className="w-3 h-3" />
-                            </a>
-                          )}
+                          <div className="flex flex-wrap gap-2">
+                            {rep.drive_web_view_link && (
+                              <a
+                                href={rep.drive_web_view_link}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-blue-600 dark:text-blue-400 hover:underline font-semibold"
+                              >
+                                <span>Archive PDF</span>
+                                <ExternalLink className="w-3 h-3" />
+                              </a>
+                            )}
+                            {rep.expenses_drive_web_view_link && (
+                              <a
+                                href={rep.expenses_drive_web_view_link}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-blue-600 dark:text-blue-400 hover:underline font-semibold"
+                              >
+                                <span>Expenses PDF</span>
+                                <ExternalLink className="w-3 h-3" />
+                              </a>
+                            )}
+                          </div>
                         </div>
                       ) : rep.status === 'FAILED' ? (
                         <div className="text-rose-600 dark:text-rose-400 max-w-[210px]">
@@ -562,8 +599,8 @@ export default function MonthlyArchivesSection({ compact = false }) {
                         <button
                           type="button"
                           disabled={isBusy}
-                          onClick={() => handlePreview(rep)}
-                          title="Preview PDF"
+                          onClick={() => handlePreview(rep, 'report')}
+                          title="Preview Complete Archive PDF"
                           className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer"
                         >
                           <Eye className="w-3.5 h-3.5" />
@@ -571,11 +608,20 @@ export default function MonthlyArchivesSection({ compact = false }) {
                         <button
                           type="button"
                           disabled={isBusy}
-                          onClick={() => handleDownload(rep)}
-                          title="Download PDF"
+                          onClick={() => handleDownload(rep, 'report')}
+                          title="Download Complete Archive PDF"
                           className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer"
                         >
                           <Download className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleDownload(rep, 'expenses')}
+                          title="Download Monthly Expenses PDF"
+                          className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-semibold cursor-pointer"
+                        >
+                          Exp PDF
                         </button>
                         {rep.status === 'FAILED' && (
                           <button

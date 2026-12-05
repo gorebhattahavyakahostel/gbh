@@ -18,6 +18,7 @@ from app.reports.archive_service import (
     ArchiveNotFoundError,
     ArchiveWorkflowConflict,
     approve_and_upload_report,
+    build_expenses_archive_filename,
     generate_monthly_archive_report,
     get_previous_calendar_period,
     reject_monthly_report,
@@ -25,6 +26,7 @@ from app.reports.archive_service import (
     run_scheduler_tick,
     serialize_archive_doc,
 )
+from app.reports.monthly_archive_pdf import generate_monthly_expenses_archive_pdf
 
 monthly_archives_bp = Blueprint("monthly_archives", __name__)
 
@@ -55,7 +57,7 @@ def list_monthly_archives():
     if status_filter and status_filter != "ALL":
         query["status"] = status_filter
 
-    cursor = mongo.db.monthly_archive_reports.find(query, {"pdf_binary": 0}).sort([("period", -1)])
+    cursor = mongo.db.monthly_archive_reports.find(query, {"pdf_binary": 0, "expenses_pdf_binary": 0}).sort([("period", -1)])
     reports = [serialize_archive_doc(doc) for doc in cursor]
 
     years = sorted(
@@ -80,7 +82,7 @@ def get_monthly_archive_detail(period):
     if not is_valid_period(period):
         return error_response("Invalid period format. Expected YYYY-MM.", 400)
 
-    doc = mongo.db.monthly_archive_reports.find_one({"period": period}, {"pdf_binary": 0})
+    doc = mongo.db.monthly_archive_reports.find_one({"period": period}, {"pdf_binary": 0, "expenses_pdf_binary": 0})
     if not doc:
         return error_response(f"Monthly archive report for {period} not found.", 404)
     return success_response(serialize_archive_doc(doc))
@@ -109,11 +111,17 @@ def _serve_monthly_archive_pdf(period: str, as_attachment: bool):
     doc = mongo.db.monthly_archive_reports.find_one({"period": period})
     if not doc:
         return error_response(f"Monthly archive report for {period} not found.", 404)
-    if not doc.get("pdf_binary"):
-        return error_response(f"Generated PDF is not available yet for {period}.", 404)
 
-    pdf_bytes = bytes(doc["pdf_binary"])
-    filename = doc.get("filename") or f"GBH_Report_{period}.pdf"
+    doc_type = (request.args.get("doc") or "report").strip().lower()
+    if doc_type in ("expense", "expenses"):
+        exp_raw = doc.get("expenses_pdf_binary")
+        pdf_bytes = bytes(exp_raw) if exp_raw else generate_monthly_expenses_archive_pdf(period)
+        filename = doc.get("expenses_filename") or build_expenses_archive_filename(period)
+    else:
+        if not doc.get("pdf_binary"):
+            return error_response(f"Generated PDF is not available yet for {period}.", 404)
+        pdf_bytes = bytes(doc["pdf_binary"])
+        filename = doc.get("filename") or f"GBH_Report_{period}.pdf"
     admin_email = g.current_user["email"]
 
     log_audit_event(
