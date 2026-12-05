@@ -60,6 +60,14 @@ def list_monthly_archives():
     cursor = mongo.db.monthly_archive_reports.find(query, {"pdf_binary": 0, "expenses_pdf_binary": 0}).sort([("period", -1)])
     reports = [serialize_archive_doc(doc) for doc in cursor]
 
+    recent_uploaded = [
+        serialize_archive_doc(doc)
+        for doc in mongo.db.monthly_archive_reports.find(
+            {"status": "ARCHIVED"},
+            {"pdf_binary": 0, "expenses_pdf_binary": 0},
+        ).sort([("period", -1)]).limit(3)
+    ]
+
     years = sorted(
         {doc["year"] for doc in mongo.db.monthly_archive_reports.find({}, {"year": 1}) if doc.get("year")},
         reverse=True,
@@ -67,6 +75,7 @@ def list_monthly_archives():
 
     return success_response({
         "reports": reports,
+        "recent_uploaded": recent_uploaded,
         "years": years,
         "previous_calendar_period": get_previous_calendar_period(),
         "approval_window_days": int(Config.MONTHLY_ARCHIVE_APPROVAL_DAYS),

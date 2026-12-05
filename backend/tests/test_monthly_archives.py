@@ -454,3 +454,12 @@ def test_two_pdfs_generated_uploaded_and_fifth_of_month_deadline(client, admin_t
     due = archive_service._compute_approval_deadline("2028-11", early_utc, None, 5)
     due_ist = due.astimezone(ZoneInfo("Asia/Kolkata"))
     assert (due_ist.year, due_ist.month, due_ist.day, due_ist.hour) == (2028, 12, 5, 0)
+
+    # Verify /api/v1/monthly-archives returns recent_uploaded capped at 3 newest ARCHIVED months
+    for p in ("2028-08", "2028-09", "2028-10"):
+        client.post("/api/v1/monthly-archives/generate", headers=_auth(admin_token), json={"period": p})
+        client.post(f"/api/v1/monthly-archives/{p}/approve", headers=_auth(admin_token), json={"remarks": "ok"})
+    listed = client.get("/api/v1/monthly-archives?status=PENDING_APPROVAL", headers=_auth(admin_token))
+    assert listed.status_code == 200
+    recent = listed.get_json()["data"]["recent_uploaded"]
+    assert [r["period"] for r in recent] == ["2028-11", "2028-10", "2028-09"]

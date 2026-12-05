@@ -33,6 +33,7 @@ function formatCountdown(deadlineIso) {
 
 export default function MonthlyArchivesSection({ compact = false }) {
   const [reports, setReports] = useState([]);
+  const [recentUploaded, setRecentUploaded] = useState([]);
   const [years, setYears] = useState([]);
   const [driveConfig, setDriveConfig] = useState(null);
   const [previousPeriod, setPreviousPeriod] = useState('');
@@ -65,7 +66,11 @@ export default function MonthlyArchivesSection({ compact = false }) {
       const res = await api.get(`/monthly-archives?${params.toString()}`);
       if (res.data.success) {
         const d = res.data.data;
-        setReports(d.reports || []);
+        const list = d.reports || [];
+        setReports(list);
+        setRecentUploaded(
+          d.recent_uploaded || list.filter((r) => r.status === 'ARCHIVED').slice(0, 3)
+        );
         setYears(d.years || []);
         setDriveConfig(d.drive_config || null);
         setPreviousPeriod(d.previous_calendar_period || '');
@@ -251,7 +256,7 @@ export default function MonthlyArchivesSection({ compact = false }) {
               Monthly Reports &amp; Archives
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Automated 1st-of-month (6:00 AM IST) comprehensive PDF generation, 5-day Warden approval window, and institutional Google Drive archive
+              Automated 2-PDF generation when a month closes to history, manual approval or 5th-of-month auto-upload to Google Drive
             </p>
           </div>
         </div>
@@ -462,6 +467,116 @@ export default function MonthlyArchivesSection({ compact = false }) {
           })}
         </div>
       )}
+
+      {/* Last 3 Months Uploaded PDF History */}
+      <div className="space-y-2.5 pt-1">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+            <span>Last 3 Months Uploaded PDF History</span>
+          </span>
+          <span className="text-[11px] text-slate-400">
+            {recentUploaded.length > 0 ? `${recentUploaded.length} most recent archived months` : 'No uploads yet'}
+          </span>
+        </div>
+
+        {recentUploaded.length === 0 ? (
+          <div className="p-4 rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
+            No uploaded PDF archives in Google Drive yet. Once approved or auto-uploaded on the 5th of the month, the last 3 uploaded months appear here.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {recentUploaded.slice(0, 3).map((rep) => {
+              const isBusy = busyPeriod === rep.period;
+              return (
+                <div
+                  key={`recent-${rep.period}`}
+                  className="p-4 rounded-2xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/40 dark:bg-emerald-950/20 space-y-2.5 text-xs"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="font-bold text-slate-900 dark:text-white">{rep.month_label}</p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+                        {formatMonthYear(rep.period)}
+                      </p>
+                    </div>
+                    <StatusBadge status={rep.status} />
+                  </div>
+
+                  <div className="text-[11px] text-slate-600 dark:text-slate-300 space-y-0.5">
+                    <p>
+                      <strong>Uploaded:</strong> {rep.archived_at_ist || formatDateTime(rep.archived_at)}
+                    </p>
+                    <p className="truncate" title={rep.drive_folder_path}>
+                      <strong>Folder:</strong> <span className="font-mono">{rep.drive_folder_path}</span>
+                    </p>
+                    {rep.report_summary && (
+                      <p>
+                        <strong>Expenses:</strong> ₹ {rep.report_summary.formatted_total_expenses} ({rep.report_summary.expense_count} items)
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap gap-2 pt-1 text-[11px]">
+                    {rep.drive_web_view_link && (
+                      <a
+                        href={rep.drive_web_view_link}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-blue-600 dark:text-blue-400 hover:underline font-semibold"
+                      >
+                        <span>Drive: Archive PDF</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
+                    {rep.expenses_drive_web_view_link && (
+                      <a
+                        href={rep.expenses_drive_web_view_link}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-blue-600 dark:text-blue-400 hover:underline font-semibold"
+                      >
+                        <span>Drive: Expenses PDF</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => handlePreview(rep, 'report')}
+                      className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold text-[11px] flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      <Eye className="w-3 h-3" />
+                      <span>Preview</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => handleDownload(rep, 'report')}
+                      className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold text-[11px] flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      <Download className="w-3 h-3" />
+                      <span>Archive PDF</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => handleDownload(rep, 'expenses')}
+                      className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold text-[11px] flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      <Download className="w-3 h-3" />
+                      <span>Expenses PDF</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
 
       {/* Filter Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
