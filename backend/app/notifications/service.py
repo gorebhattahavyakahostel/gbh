@@ -313,7 +313,7 @@ def get_base_email_template(title: str, content_html: str) -> str:
         <div class="footer">
           <div style="margin-bottom: 10px;">
             <a href="{portal_url}" style="background-color: #2563eb; color: #ffffff; padding: 8px 18px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block; font-size: 12px;">
-              Open GBH Portal ({portal_url})
+              Open GBH Portal
             </a>
           </div>
           &copy; {datetime.now().year} GBH — Hostel Mess Management System. Confidential & Automated Notification.
@@ -335,6 +335,5 @@ def send_activation_email(name: str, email: str, activation_url: str) -> bool:
         Activate GBH Account
       </a>
     </div>
-    <p style="font-size:12px; color:#64748b;">Or paste this link into your browser:<br/>{url}</p>
     """
     return send_email(email, "Activate Your GBH Student Account", get_base_email_template("Account Activation", body))

@@ -530,7 +530,6 @@ def update_student(student_id):
             Verify Email Address & Confirm Account
           </a>
         </div>
-        <p style="font-size:12px; color:#64748b;">Or paste this link into your browser:<br/>{esc(activation_url)}</p>
         <p style="font-size:12px; color:#94a3b8;">This verification link is valid for 3 days.</p>
         """
         send_email(new_email, "Verify Your Updated GBH Email Address", get_base_email_template("Email Verification Required", html_body))
