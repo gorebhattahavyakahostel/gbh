@@ -12,6 +12,7 @@ import AdminInfoModal from '../components/AdminInfoModal';
 import FeedbackModal from '../components/FeedbackModal';
 import SendExpensesModal from '../components/SendExpensesModal';
 import ChangePasswordModal from '../components/ChangePasswordModal';
+import { PORTAL_TESTING_NOTICE } from '../constants/notices';
 
 export default function DashboardLayout({ children }) {
   const { user, logout } = useAuth();
@@ -138,7 +139,7 @@ export default function DashboardLayout({ children }) {
             <Sparkles className="w-3.5 h-3.5 text-amber-200" />
           </span>
           <p className="text-[11px] sm:text-xs leading-snug font-bold">
-            Hostel and mess bills displayed on this portal are currently under testing and may be inaccurate. Please verify your actual due amount with the official hostel mess bill before paying.
+            {PORTAL_TESTING_NOTICE}
           </p>
         </div>
         <button

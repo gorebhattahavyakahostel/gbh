@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import api from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
+import { PORTAL_TESTING_NOTICE } from '../../constants/notices';
 import { formatDateTime } from '../../utils/dateFormat';
 
 export default function StudentFeedback() {
@@ -95,7 +96,7 @@ export default function StudentFeedback() {
         <div className="space-y-1">
           <p className="font-bold text-sm text-slate-900 dark:text-white">Notice</p>
           <p className="font-bold leading-relaxed">
-            Hostel and mess bills displayed on this portal are currently under testing and may be inaccurate. Please verify your actual due amount with the official hostel mess bill before paying.
+            {PORTAL_TESTING_NOTICE}
           </p>
         </div>
       </div>
