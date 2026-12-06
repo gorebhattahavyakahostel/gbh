@@ -84,11 +84,11 @@ def seed_database():
     Demo accounts and students are created only on a brand-new installation.
     """
     db = mongo.db
-    init_indexes()
-
     current_period = get_current_billing_period()
     now_utc = datetime.now(timezone.utc)
     is_fresh_install = db.rooms.count_documents({}) == 0
+    if is_fresh_install:
+        init_indexes()
 
     # 1. System Settings
     if not db.settings.find_one({"key": "system_config"}):
@@ -116,36 +116,23 @@ def seed_database():
             }}
         )
 
-    # 2. Ensure all 19 rooms exist. Existing rooms are left untouched: overwriting their
-    #    status here used to undo every mess rotation whenever the server restarted.
-    for r_num in ALL_ROOM_NUMBERS:
-        db.rooms.update_one(
-            {"room_number": r_num},
-            {"$setOnInsert": {
+    # 2. Ensure all 19 rooms exist on a fresh install in one batch insert.
+    if is_fresh_install:
+        room_docs = []
+        for r_num in ALL_ROOM_NUMBERS:
+            is_default = (r_num == DEFAULT_ACTIVE_ROOM)
+            room_docs.append({
                 "room_number": r_num,
                 "floor": int(str(r_num)[0]),
-                "status": "inactive",
-                "is_current_active": False,
-                "active_billing_period": None,
-                "activation_date": None,
+                "status": "active" if is_default else "inactive",
+                "is_current_active": is_default,
+                "active_billing_period": current_period if is_default else None,
+                "activation_date": now_utc if is_default else None,
                 "created_at": now_utc,
                 "updated_at": now_utc
-            }},
-            upsert=True
-        )
-
-    # Exactly one room is active; bootstrap the default room on a fresh install only.
-    if is_fresh_install:
-        db.rooms.update_one(
-            {"room_number": DEFAULT_ACTIVE_ROOM},
-            {"$set": {
-                "status": "active",
-                "is_current_active": True,
-                "active_billing_period": current_period,
-                "activation_date": now_utc,
-                "updated_at": now_utc
-            }}
-        )
+            })
+        if room_docs:
+            db.rooms.insert_many(room_docs)
 
     # 3. Bootstrap an Admin account only when no admin exists at all. No password is written in
     #    the code (the repository is public): ADMIN_INITIAL_PASSWORD, the DEMO_PASSWORD of a demo

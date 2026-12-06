@@ -42,7 +42,7 @@ def validate_strong_password(password: str):
         return False, errors, "Password does not meet security requirements: " + " ".join(errors)
     return True, [], ""
 
-hasher = PasswordHasher()
+hasher = PasswordHasher(time_cost=2, memory_cost=19456, parallelism=1)
 
 # In-memory rate limiting tracker: key -> list of timestamps
 _rate_limit_cache = {}

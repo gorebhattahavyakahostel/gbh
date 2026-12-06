@@ -735,7 +735,7 @@ def start_rotation_scheduler(app):
 
         def _loop():
             import time
-            time.sleep(2)
+            time.sleep(10)
             while True:
                 try:
                     with app.app_context():

@@ -11,8 +11,10 @@ def get_current_active_room_info():
     Retrieve current active room from MongoDB.
     Returns dict or None.
     """
-    active_room = mongo.db.rooms.find_one({"is_current_active": True})
-    return active_room
+    return mongo.db.rooms.find_one(
+        {"is_current_active": True},
+        {"_id": 0, "room_number": 1, "active_billing_period": 1, "status": 1}
+    )
 
 def jwt_required(f):
     """
@@ -28,8 +30,14 @@ def jwt_required(f):
         token = auth_header.split(" ", 1)[1].strip()
         try:
             payload = decode_jwt_token(token)
-            # Recheck user active status from DB
-            user = mongo.db.users.find_one({"email": payload.get("email"), "is_active": True})
+            # Recheck user active status from DB using minimal projection
+            user = mongo.db.users.find_one(
+                {"email": payload.get("email"), "is_active": True},
+                {
+                    "_id": 1, "email": 1, "role": 1, "name": 1,
+                    "assigned_room": 1, "student_id": 1, "password_changed_at": 1
+                }
+            )
             if not user:
                 return error_response("User account is inactive or no longer exists.", 401)
 

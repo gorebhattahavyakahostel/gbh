@@ -35,18 +35,22 @@ def get_current_billing_period() -> str:
         from app.extensions import mongo
         active_bp = mongo.db.billing_periods.find_one(
             {"$or": [{"status": "active"}, {"is_active": True}]},
+            {"_id": 0, "period": 1},
             sort=[("period", -1)]
         )
         if active_bp and active_bp.get("period"):
             return active_bp["period"]
 
-        active_sess = mongo.db.mess_sessions.find_one({"status": "active"}, sort=[("started_at", -1)])
+        active_sess = mongo.db.mess_sessions.find_one(
+            {"status": "active"},
+            {"_id": 0, "billing_period": 1},
+            sort=[("started_at", -1)]
+        )
         if active_sess and active_sess.get("billing_period"):
             return active_sess["billing_period"]
     except Exception:
         pass
-    now = get_now_local()
-    return now.strftime("%Y-%m")
+    return get_now_local().strftime("%Y-%m")
 
 def is_valid_period(period_str) -> bool:
     """Check that a value is a 'YYYY-MM' billing period string."""

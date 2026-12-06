@@ -1,53 +1,61 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import DashboardLayout from './layouts/DashboardLayout';
 import SeoManager from './components/common/SeoManager';
 
-// Auth & Public Pages
+// Eagerly loaded landing & login pages for instant first paint
 import PublicHome from './pages/auth/PublicHome';
 import Login from './pages/auth/Login';
-import ActivateAccount from './pages/auth/ActivateAccount';
-import StudentForgotPassword from './pages/auth/StudentForgotPassword';
-import MessRecovery from './pages/auth/MessRecovery';
 
-// Student Pages
-import StudentDashboard from './pages/student/StudentDashboard';
-import StudentProfile from './pages/student/StudentProfile';
-import ApplyReduction from './pages/student/ApplyReduction';
-import ReductionHistory from './pages/student/ReductionHistory';
-import MyBill from './pages/student/MyBill';
-import StudentAdminInfo from './pages/student/StudentAdminInfo';
-import StudentFeedback from './pages/student/StudentFeedback';
+// Lazy-loaded secondary auth pages
+const ActivateAccount = lazy(() => import('./pages/auth/ActivateAccount'));
+const StudentForgotPassword = lazy(() => import('./pages/auth/StudentForgotPassword'));
+const MessRecovery = lazy(() => import('./pages/auth/MessRecovery'));
 
-// Mess Representative Pages
-import MessDashboard from './pages/mess/MessDashboard';
-import StudentManagement from './pages/mess/StudentManagement';
-import ReductionManagement from './pages/mess/ReductionManagement';
-import MonthlyExpenses from './pages/mess/MonthlyExpenses';
-import MessReports from './pages/mess/MessReports';
-import MessRotation from './pages/mess/MessRotation';
-import MessBillSplit from './pages/mess/MessBillSplit';
+// Lazy-loaded Student Pages
+const StudentDashboard = lazy(() => import('./pages/student/StudentDashboard'));
+const StudentProfile = lazy(() => import('./pages/student/StudentProfile'));
+const ApplyReduction = lazy(() => import('./pages/student/ApplyReduction'));
+const ReductionHistory = lazy(() => import('./pages/student/ReductionHistory'));
+const MyBill = lazy(() => import('./pages/student/MyBill'));
+const StudentAdminInfo = lazy(() => import('./pages/student/StudentAdminInfo'));
+const StudentFeedback = lazy(() => import('./pages/student/StudentFeedback'));
 
-// Admin Pages
-import AdminDashboard from './pages/admin/AdminDashboard';
-import AdminStudents from './pages/admin/AdminStudents';
-import AdminRooms from './pages/admin/AdminRooms';
-import AdminMessAccounts from './pages/admin/AdminMessAccounts';
-import AdminRotation from './pages/admin/AdminRotation';
-import AdminReductions from './pages/admin/AdminReductions';
-import AdminExpenses from './pages/admin/AdminExpenses';
-import AdminReports from './pages/admin/AdminReports';
-import AdminBillSplit from './pages/admin/AdminBillSplit';
-import AdminAuditLogs from './pages/admin/AdminAuditLogs';
-import AdminSettings from './pages/admin/AdminSettings';
-import AdminManagement from './pages/admin/AdminManagement';
-import AdminStorage from './pages/admin/AdminStorage';
-import AdminFeedback from './pages/admin/AdminFeedback';
+// Lazy-loaded Mess Representative Pages
+const MessDashboard = lazy(() => import('./pages/mess/MessDashboard'));
+const StudentManagement = lazy(() => import('./pages/mess/StudentManagement'));
+const ReductionManagement = lazy(() => import('./pages/mess/ReductionManagement'));
+const MonthlyExpenses = lazy(() => import('./pages/mess/MonthlyExpenses'));
+const MessReports = lazy(() => import('./pages/mess/MessReports'));
+const MessRotation = lazy(() => import('./pages/mess/MessRotation'));
+const MessBillSplit = lazy(() => import('./pages/mess/MessBillSplit'));
 
-// Common Pages
-import NotificationsPage from './pages/common/NotificationsPage';
+// Lazy-loaded Admin Pages
+const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard'));
+const AdminStudents = lazy(() => import('./pages/admin/AdminStudents'));
+const AdminRooms = lazy(() => import('./pages/admin/AdminRooms'));
+const AdminMessAccounts = lazy(() => import('./pages/admin/AdminMessAccounts'));
+const AdminRotation = lazy(() => import('./pages/admin/AdminRotation'));
+const AdminReductions = lazy(() => import('./pages/admin/AdminReductions'));
+const AdminExpenses = lazy(() => import('./pages/admin/AdminExpenses'));
+const AdminReports = lazy(() => import('./pages/admin/AdminReports'));
+const AdminBillSplit = lazy(() => import('./pages/admin/AdminBillSplit'));
+const AdminAuditLogs = lazy(() => import('./pages/admin/AdminAuditLogs'));
+const AdminSettings = lazy(() => import('./pages/admin/AdminSettings'));
+const AdminManagement = lazy(() => import('./pages/admin/AdminManagement'));
+const AdminStorage = lazy(() => import('./pages/admin/AdminStorage'));
+const AdminFeedback = lazy(() => import('./pages/admin/AdminFeedback'));
+
+// Lazy-loaded Common Pages
+const NotificationsPage = lazy(() => import('./pages/common/NotificationsPage'));
+
+const PageLoader = () => (
+  <div className="min-h-[60vh] flex items-center justify-center">
+    <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+  </div>
+);
 
 function ProtectedRoute({ children, allowedRoles }) {
   const { user, loading } = useAuth();
@@ -88,7 +96,8 @@ export default function App() {
       <AuthProvider>
         <BrowserRouter>
           <SeoManager />
-          <Routes>
+          <Suspense fallback={<PageLoader />}>
+            <Routes>
             {/* Public Home & Auth Routes */}
             <Route path="/" element={<RootRedirect />} />
             <Route path="/login" element={<Login />} />
@@ -354,7 +363,8 @@ export default function App() {
 
             {/* Fallback Root */}
             <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+            </Routes>
+          </Suspense>
         </BrowserRouter>
       </AuthProvider>
     </ThemeProvider>

@@ -31,13 +31,15 @@ def create_app(config_class=Config):
     # Initialize DB
     mongo.init_app(app)
 
-    # Register Seed / Initialization
-    with app.app_context():
-        try:
-            from app.seed import seed_database
-            seed_database()
-        except Exception as e:
-            app.logger.warning(f"Database initialization/seeding warning: {e}")
+    # Only run automatic seeding in test / in-memory mock environments or when explicitly requested.
+    # Running seed_database() on every production boot adds dozens of Atlas round-trips to cold starts.
+    if app.config.get("USE_MOCK_DB") or app.config.get("TESTING") or os.environ.get("RUN_INIT_SEED", "").lower() == "true":
+        with app.app_context():
+            try:
+                from app.seed import seed_database
+                seed_database()
+            except Exception as e:
+                app.logger.warning(f"Database initialization/seeding warning: {e}")
 
     from app.rotations.session_service import start_rotation_scheduler
     start_rotation_scheduler(app)

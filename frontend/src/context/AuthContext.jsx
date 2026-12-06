@@ -9,7 +9,8 @@ export const AuthProvider = ({ children }) => {
     return saved ? JSON.parse(saved) : null;
   });
   const [token, setToken] = useState(() => localStorage.getItem('gbh_token'));
-  const [loading, setLoading] = useState(true);
+  // If both token and cached user exist, render immediately and verify /auth/me in the background
+  const [loading, setLoading] = useState(() => Boolean(localStorage.getItem('gbh_token') && !localStorage.getItem('gbh_user')));
 
   useEffect(() => {
     const verifyUser = async () => {
